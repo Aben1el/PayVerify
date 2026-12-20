@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayVerify SMS – Confirm Payment</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-top: #dde4ec;
+      --bg-bot: #d2dbe5;
+      --fg: #0f172a;
+      --muted: #526071;
+      --glass: rgba(255, 255, 255, 0.44);
+      --glass-strong: rgba(255, 255, 255, 0.56);
+      --glass-inset: rgba(255, 255, 255, 0.3);
+      --glass-btn: rgba(255, 255, 255, 0.6);
+      --input-bg: rgba(255, 255, 255, 0.58);
+      --bd: rgba(255, 255, 255, 0.74);
+      --bd-inner: rgba(15, 23, 42, 0.09);
+      --dark: #0f172a;
+      --dark-hover: #1e293b;
+      --accent-fg: #047857;
+      --err: #b91c1c;
+      --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 36px -14px rgba(15, 23, 42, 0.14);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.5;
+      color: var(--fg);
+      background-color: var(--bg-top);
+      background-image:
+        radial-gradient(65% 50% at 15% 8%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 70%),
+        radial-gradient(55% 48% at 85% 14%, rgba(203, 213, 225, 0.55) 0%, rgba(203, 213, 225, 0) 72%),
+        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bot) 100%);
+      background-attachment: fixed;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .nav-wrap {
+      position: sticky;
+      top: 14px;
+      z-index: 30;
+      padding: 14px 16px 0;
+      display: flex;
+      justify-content: center;
+    }
+    .floating-nav {
+      width: 100%;
+      max-width: 520px;
+      height: 52px;
+      padding: 0 16px;
+      border-radius: 16px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--bd);
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      text-decoration: none;
+      color: var(--fg);
+      font-weight: 700;
+      font-size: 14.5px;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .brand-sub { color: var(--muted); font-weight: 500; font-size: 13px; }
+    .nav-home {
+      color: var(--fg);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: var(--glass-btn);
+      box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08);
+      transition: background-color 0.15s ease;
+    }
+    .nav-home:hover { background: rgba(255, 255, 255, 0.85); }
+
+    .shell {
+      min-height: calc(100vh - 82px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px 40px;
+    }
+    .card {
+      background: var(--glass);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--bd);
+      border-radius: 20px;
+      padding: 26px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: var(--shadow);
+    }
+    h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+    .muted { color: var(--muted); font-size: 14px; margin: 0; }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .amt {
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+    .timer { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .box {
+      background: var(--glass-inset);
+      border: 1px solid var(--bd-inner);
+      border-radius: 14px;
+      padding: 13px 14px;
+      margin: 14px 0;
+      font-size: 13.5px;
+    }
+    .box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .box-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .box-body { white-space: pre-wrap; word-break: break-word; }
+    .acct-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    .acct-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .acct-main { font-size: 13.5px; }
+    .acct-name { font-weight: 600; display: block; }
+    .acct-num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; font-size: 13px; color: var(--fg); }
+
+    .btn-copy {
+      background: var(--glass-btn);
+      color: var(--fg);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+    .btn-copy:hover { background: rgba(255, 255, 255, 0.88); }
+    .btn-copy:active { transform: scale(0.96); }
+
+    label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 16px 0 6px; }
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      min-height: 46px;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-size: 15px;
+      border-radius: 11px;
+      border: 1px solid var(--bd-inner);
+      background: var(--input-bg);
+      color: var(--fg);
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus {
+      outline: none;
+      background: rgba(255, 255, 255, 0.84);
+      border-color: rgba(15, 23, 42, 0.3);
+      box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+    }
+    button.primary {
+      width: 100%;
+      min-height: 46px;
+      margin-top: 14px;
+      padding: 12px 18px;
+      font: inherit;
+      font-size: 14.5px;
+      border: 0;
+      border-radius: 11px;
+      background: var(--dark);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.28);
+      transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    }
+    button.primary:hover:not(:disabled) { background: var(--dark-hover); }
+    button.primary:active:not(:disabled) { transform: scale(0.985); }
+    button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    #msg { margin-top: 12px; font-size: 14px; min-height: 22px; font-weight: 500; }
+    .err { color: var(--err); }
+    .ok { color: var(--accent-fg); font-weight: 700; }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <header class="floating-nav">
+      <a class="brand" href="/">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>PayVerify</span>
+        <span class="brand-sub">· Checkout</span>
+      </a>
+      <a class="nav-home" href="/">Home</a>
+    </header>
+  </div>
+
+  <div class="shell">
+    <main class="card" id="c"><p class="muted">Loading payment details…</p></main>
+  </div>
+
+  <script>
+    const id = location.pathname.split('/').pop();
+    const c = document.getElementById('c');
+    const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]));
+    const safeUrl = u => {
+      try {
+        const parsed = new URL(u);
+        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.toString() : null;
+      } catch {
+        return null;
+      }
+    };
+    let countdownHandle = null;
+
+    function clearCountdown() {
+      if (countdownHandle) {
+        clearInterval(countdownHandle);
+        countdownHandle = null;
+      }
+    }
+
+    function formatRemaining(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    document.addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-copy]');
+      if (!btn) return;
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy || '');
+        const prev = btn.textContent;
+        btn.textContent = 'Copied ✓';
+        setTimeout(() => { btn.textContent = prev; }, 1600);
+      } catch {
+        // ignore clipboard denial
+      }
+    });
+
+    async function load() {
+      clearCountdown();
+      const r = await fetch('/api/public/payments/' + encodeURIComponent(id));
+      if (!r.ok) {
+        c.innerHTML = '<h1>Payment not found</h1><p class="muted" style="margin-top:6px">Check that your payment link is complete or ask the merchant for a new link.</p>';
+        return;
+      }
+      render(await r.json());
+    }
+
+    function renderAccountsBox(p) {
+      const accts = p.payment_accounts || {};
+      const rows = [];
+      if (accts.telebirr && (accts.telebirr.phone || accts.telebirr.name)) {
+        rows.push(`
+          <div class="acct-row">
+            <div class="acct-main">
+              <span class="acct-name">Telebirr${accts.telebirr.name ? ' · ' + esc(accts.telebirr.name) : ''}</span>
+              ${accts.telebirr.phone ? `<span class="acct-num">${esc(accts.telebirr.phone)}</span>` : ''}
+            </div>
+            ${accts.telebirr.phone ? `<button type="button" class="btn-copy" data-copy="${esc(accts.telebirr.phone)}">Copy</button>` : ''}
+          </div>
+        `);
+      }
+      if (accts.cbe && (accts.cbe.account || accts.cbe.name)) {
+        rows.push(`
+          <div class="acct-row">
+            <div class="acct-main">
+              <span class="acct-name">CBE${accts.cbe.name ? ' · ' + esc(accts.cbe.name) : ''}</span>
+              ${accts.cbe.account ? `<span class="acct-num">${esc(accts.cbe.account)}</span>` : ''}
+            </div>
+            ${accts.cbe.account ? `<button type="button" class="btn-copy" data-copy="${esc(accts.cbe.account)}">Copy</button>` : ''}
+          </div>
+        `);
+      }
+      if (!rows.length && !p.instructions) return '';
+      return `
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Send payment to</span>
+            ${!rows.length && p.instructions ? `<button type="button" class="btn-copy" data-copy="${esc(p.instructions)}">Copy</button>` : ''}
+          </div>
+          ${rows.join('')}
+          ${p.instructions && (!rows.length || !p.instructions.startsWith('Telebirr:') && !p.instructions.startsWith('CBE:'))
+            ? `<div class="box-body" style="${rows.length ? 'margin-top:8px;padding-top:8px;border-top:1px solid rgba(15,23,42,0.06)' : ''}">${esc(p.instructions)}</div>`
+            : ''}
+        </div>
+      `;
+    }
+
+    function render(p) {
+      clearCountdown();
+      if (p.status === 'confirmed') { done(p); return; }
+      if (p.status === 'expired') {
+        c.innerHTML = `
+          <h1 class="err">Payment expired</h1>
+          <div class="meta-row"><div class="amt">${esc(p.amount)} ${esc(p.currency)}</div></div>
+          <p class="muted" style="margin-top:10px">This payment request for ${esc(p.merchant)} has expired. Please request a new checkout link.</p>`;
+        return;
+      }
+
+      c.innerHTML = `
+        <h1>Pay ${esc(p.merchant)}</h1>
+        ${p.environment === 'test' ? `<p class="muted" style="margin-top:4px;font-size:12.5px;font-weight:600;color:#92400e">Test Sandbox · Simulated payments enabled</p>` : ''}
+        ${p.reference ? `<p class="muted">Reference: <span class="mono">${esc(p.reference)}</span></p>` : ''}
+        <div class="meta-row">
+          <div class="amt">${esc(p.amount)} ${esc(p.currency)}</div>
+          <span class="timer" id="timer"></span>
+        </div>
+        ${renderAccountsBox(p)}
+        <p class="muted" style="margin-top:12px">After paying, enter the transaction number from your confirmation SMS.</p>
+        <label for="t">Transaction number</label>
+        <input id="t" placeholder="e.g. DLH8PHHON2" autocomplete="off" autocapitalize="characters">
+        <button class="primary" id="b" type="button">Verify payment</button>
+        <div id="msg" role="status" aria-live="polite"></div>`;
+
+      const timerEl = document.getElementById('timer');
+      const updateTimer = () => {
+        if (!p.expires_at) return;
+        const left = p.expires_at - Date.now();
+        if (left <= 0) {
+          render({ ...p, status: 'expired' });
+          return;
+        }
+        timerEl.textContent = 'Expires in ' + formatRemaining(left);
+      };
+      updateTimer();
+      countdownHandle = setInterval(updateTimer, 1000);
+
+      const b = document.getElementById('b');
+      const t = document.getElementById('t');
+      const m = document.getElementById('msg');
+
+      const submit = async () => {
+        b.disabled = true;
+        b.textContent = 'Checking…';
+        m.className = '';
+        m.textContent = '';
+        try {
+          const r = await fetch(`/api/public/payments/${encodeURIComponent(id)}/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transaction_id: t.value }),
+          });
+          const d = await r.json();
+          if (d.ok) { load(); return; }
+          m.className = 'err';
+          m.textContent = d.message || 'Could not verify.';
+        } catch (e) {
+          m.className = 'err';
+          m.textContent = 'Network error. Try again.';
+        }
+        b.disabled = false;
+        b.textContent = 'Verify payment';
+      };
+
+      b.onclick = submit;
+      t.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+    }
+
+    function done(p) {
+      let ret = p.return_url ? safeUrl(p.return_url) : null;
+      if (ret) {
+        try {
+          const u = new URL(ret);
+          u.searchParams.set('payment_id', p.id);
+          u.searchParams.set('status', 'confirmed');
+          if (p.reference) u.searchParams.set('reference', p.reference);
+          ret = u.toString();
+        } catch {
+          // keep original validated URL
+        }
+      }
+      c.innerHTML = `
+        <h1 class="ok">✓ Payment confirmed</h1>
+        <div class="meta-row"><div class="amt">${esc(p.amount)} ${esc(p.currency)}</div></div>
+        <p class="muted" style="margin-top:10px">Paid to ${esc(p.merchant)}.</p>
+        ${ret ? `<a href="${esc(ret)}" style="text-decoration:none"><button class="primary" type="button">Continue</button></a>` : ''}`;
+    }
+
+    load();
+  </script>
+</body>
+</html>

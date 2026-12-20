@@ -1,0 +1,758 @@
+PROJECT CODE BUNDLE. Each file starts with '===== FILE: path =====' and ends with '===== END FILE ====='. Recreate every file exactly at that path.
+
+===== FILE: package.json =====
+{
+  "name": "payment-verifier",
+  "version": "0.1.0",
+  "description": "SMS-based payment verification backend (transaction number -> confirmed)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node test/smoke.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "better-sqlite3": "^11.5.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0"
+  }
+}
+===== END FILE =====
+
+===== FILE: .env.example =====
+PORT=3000
+ADMIN_KEY=change-me-to-a-long-random-string
+DB_PATH=./data.db
+PAYMENT_TTL_MIN=30
+# SMS may arrive slightly before the payment request is created (minutes of grace)
+SMS_GRACE_MIN=15
+MAX_VERIFY_ATTEMPTS=10
+===== END FILE =====
+
+===== FILE: src/config.js =====
+require('dotenv').config();
+module.exports = {
+  port: +process.env.PORT || 3000,
+  adminKey: process.env.ADMIN_KEY || 'dev-admin-key',
+  dbPath: process.env.DB_PATH || './data.db',
+  paymentTtlMs: (+process.env.PAYMENT_TTL_MIN || 30) * 60000,
+  smsGraceMs: (+process.env.SMS_GRACE_MIN || 15) * 60000,
+  maxAttempts: +process.env.MAX_VERIFY_ATTEMPTS || 10,
+};
+===== END FILE =====
+
+===== FILE: src/db.js =====
+// All persistence lives here. To move to Postgres/Firestore later, replace this file.
+const Database = require('better-sqlite3');
+const cfg = require('./config');
+
+const db = new Database(cfg.dbPath);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS merchants (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  api_key TEXT UNIQUE NOT NULL,
+  webhook_url TEXT,
+  webhook_secret TEXT NOT NULL,
+  pay_instructions TEXT,          -- shown to customer, e.g. "Send to Telebirr 09xxxxxxxx (Abebe K.)"
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  name TEXT NOT NULL,
+  device_key TEXT UNIQUE NOT NULL,
+  last_seen_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sms_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id TEXT NOT NULL REFERENCES devices(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  sender TEXT,
+  body TEXT NOT NULL,
+  provider TEXT,
+  txn_id TEXT,
+  amount REAL,
+  payer TEXT,
+  sms_time INTEGER,
+  received_at INTEGER NOT NULL,
+  parsed INTEGER NOT NULL DEFAULT 0,
+  claimed_payment_id TEXT
+);
+-- A transaction number can only ever exist once per merchant+provider
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sms_txn
+  ON sms_messages(merchant_id, provider, txn_id) WHERE txn_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_sms_txn ON sms_messages(merchant_id, txn_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  reference TEXT,
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'ETB',
+  provider TEXT,                  -- optional: restrict to telebirr / cbe / ...
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | confirmed | expired
+  txn_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  return_url TEXT,
+  metadata TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  confirmed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_pay_merchant ON payments(merchant_id, created_at);
+`);
+
+module.exports = db;
+===== END FILE =====
+
+===== FILE: src/parsers.js =====
+// SMS parsers. Each provider: which sender IDs it uses + how to read amount / txn number.
+// IMPORTANT: bank SMS formats change. Always test against REAL messages from your phone
+// and adjust the regexes below (see docs/ADDING_A_PROVIDER.md).
+
+const AMOUNT = /(?:ETB|Birr|BIRR)\s*([\d,]+(?:\.\d{1,2})?)/i;
+const CREDIT_WORDS = /\b(received|credited|deposited)\b/i;
+
+const providers = [
+  {
+    name: 'telebirr',
+    senders: [/^127$/, /telebirr/i],
+    parse(body) {
+      if (!CREDIT_WORDS.test(body)) return null;
+      const amount = body.match(AMOUNT);
+      const txn = body.match(/transaction\s*(?:number|no\.?|id)\s*(?:is|:)?\s*([A-Z0-9]{8,})/i);
+      const payer = body.match(/from\s+(.+?)\s*(?:\(|on\s|\.)/i);
+      if (!amount || !txn) return null;
+      return { txnId: txn[1], amount: toNum(amount[1]), payer: payer && payer[1].trim() };
+    },
+  },
+  {
+    name: 'cbe',
+    senders: [/^CBE/i, /commercial\s*bank/i],
+    parse(body) {
+      if (!CREDIT_WORDS.test(body)) return null;
+      const amount = body.match(AMOUNT);
+      const txn = body.match(/ref(?:erence)?\s*(?:no\.?|number|id)?\s*[:\-]?\s*(FT[A-Z0-9]{8,}|[A-Z0-9]{9,})/i);
+      const payer = body.match(/from\s+(.+?)\s*(?:,|on\s|\.)/i);
+      if (!amount || !txn) return null;
+      return { txnId: txn[1], amount: toNum(amount[1]), payer: payer && payer[1].trim() };
+    },
+  },
+  {
+    // Fallback for any other sender you whitelist in ALLOW_UNKNOWN or add later
+    name: 'generic',
+    senders: [],
+    parse(body) {
+      if (!CREDIT_WORDS.test(body)) return null;
+      const amount = body.match(AMOUNT);
+      const txn = body.match(/(?:transaction|txn|ref(?:erence)?|receipt)\s*(?:number|no\.?|id)?\s*(?:is|:|-)?\s*([A-Z0-9]{8,})/i);
+      if (!amount || !txn) return null;
+      return { txnId: txn[1], amount: toNum(amount[1]), payer: null };
+    },
+  },
+];
+
+function toNum(s) { return parseFloat(String(s).replace(/,/g, '')); }
+const normalizeTxn = (t) => String(t || '').replace(/\s+/g, '').toUpperCase();
+
+function parseSms(sender, body) {
+  const s = String(sender || '').trim();
+  const known = providers.find((p) => p.senders.some((r) => r.test(s)));
+  const candidates = known ? [known] : [providers.find((p) => p.name === 'generic')];
+  for (const p of candidates) {
+    const r = p.parse(body);
+    if (r) return { provider: p.name, txnId: normalizeTxn(r.txnId), amount: r.amount, payer: r.payer };
+  }
+  return null;
+}
+
+module.exports = { parseSms, normalizeTxn, providers };
+===== END FILE =====
+
+===== FILE: src/verify.js =====
+const db = require('./db');
+const cfg = require('./config');
+const { normalizeTxn } = require('./parsers');
+
+// Core logic: does an SMS we received on the merchant's phone match this payment + txn number?
+// Returns { ok, code, message }.  Codes: confirmed | not_found | already_used | amount_mismatch |
+// provider_mismatch | too_old | expired | too_many_attempts | already_confirmed | invalid
+function verifyPayment(paymentId, rawTxn) {
+  const txn = normalizeTxn(rawTxn);
+  if (txn.length < 6) return { ok: false, code: 'invalid', message: 'Enter a valid transaction number.' };
+
+  const run = db.transaction(() => {
+    const p = db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId);
+    if (!p) return { ok: false, code: 'invalid', message: 'Payment not found.' };
+    if (p.status === 'confirmed') return { ok: true, code: 'already_confirmed', message: 'Payment already confirmed.', payment: p };
+
+    const now = Date.now();
+    if (now > p.expires_at) {
+      db.prepare("UPDATE payments SET status='expired' WHERE id=? AND status='pending'").run(p.id);
+      return { ok: false, code: 'expired', message: 'This payment request has expired.' };
+    }
+    if (p.attempts >= cfg.maxAttempts) return { ok: false, code: 'too_many_attempts', message: 'Too many attempts. Contact the merchant.' };
+    db.prepare('UPDATE payments SET attempts = attempts + 1 WHERE id = ?').run(p.id);
+
+    const sms = db.prepare(
+      'SELECT * FROM sms_messages WHERE merchant_id = ? AND txn_id = ? AND parsed = 1'
+    ).get(p.merchant_id, txn);
+    if (!sms) return { ok: false, code: 'not_found', message: 'We have not received this payment yet. Wait a moment and try again.' };
+    if (sms.claimed_payment_id) return { ok: false, code: 'already_used', message: 'This transaction number was already used.' };
+    if (p.provider && sms.provider !== p.provider) return { ok: false, code: 'provider_mismatch', message: `Payment must be made via ${p.provider}.` };
+    if (sms.amount + 0.001 < p.amount) return { ok: false, code: 'amount_mismatch', message: `Amount received (${sms.amount}) is less than required (${p.amount}).` };
+    const when = sms.sms_time || sms.received_at;
+    if (when < p.created_at - cfg.smsGraceMs) return { ok: false, code: 'too_old', message: 'This transaction is older than the payment request.' };
+
+    db.prepare('UPDATE sms_messages SET claimed_payment_id = ? WHERE id = ?').run(p.id, sms.id);
+    db.prepare("UPDATE payments SET status='confirmed', txn_id=?, confirmed_at=? WHERE id=?").run(txn, now, p.id);
+    return { ok: true, code: 'confirmed', message: 'Payment confirmed.', payment: db.prepare('SELECT * FROM payments WHERE id=?').get(p.id) };
+  });
+  return run();
+}
+
+module.exports = { verifyPayment };
+===== END FILE =====
+
+===== FILE: src/webhook.js =====
+const crypto = require('crypto');
+
+function sign(secret, body) {
+  return crypto.createHmac('sha256', secret).update(body).digest('hex');
+}
+
+// Fire-and-forget with a few retries. Merchants verify with header X-Signature (HMAC-SHA256 of raw body).
+async function sendWebhook(merchant, event, data) {
+  if (!merchant.webhook_url) return;
+  const body = JSON.stringify({ event, data, sent_at: Date.now() });
+  const delays = [0, 5000, 30000, 120000];
+  for (const d of delays) {
+    if (d) await new Promise((r) => setTimeout(r, d));
+    try {
+      const res = await fetch(merchant.webhook_url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Signature': sign(merchant.webhook_secret, body) },
+        body,
+      });
+      if (res.ok) return;
+    } catch (_) { /* retry */ }
+  }
+  console.warn('webhook failed for merchant', merchant.id);
+}
+
+module.exports = { sendWebhook, sign };
+===== END FILE =====
+
+===== FILE: src/app.js =====
+const express = require('express');
+const crypto = require('crypto');
+const path = require('path');
+const db = require('./db');
+const cfg = require('./config');
+const { parseSms } = require('./parsers');
+const { verifyPayment } = require('./verify');
+const { sendWebhook } = require('./webhook');
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '100kb' }));
+
+const rid = (prefix, bytes = 12) => `${prefix}_${crypto.randomBytes(bytes).toString('hex')}`;
+const publicPayment = (p, m) => ({
+  id: p.id, merchant: m.name, reference: p.reference, amount: p.amount, currency: p.currency,
+  provider: p.provider, status: p.status, instructions: m.pay_instructions,
+  expires_at: p.expires_at, confirmed_at: p.confirmed_at, return_url: p.return_url,
+});
+
+// ---------- auth middleware ----------
+const adminAuth = (req, res, next) =>
+  req.get('x-admin-key') === cfg.adminKey ? next() : res.status(401).json({ error: 'bad admin key' });
+
+const merchantAuth = (req, res, next) => {
+  const key = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const m = key && db.prepare('SELECT * FROM merchants WHERE api_key = ?').get(key);
+  if (!m) return res.status(401).json({ error: 'invalid api key' });
+  req.merchant = m; next();
+};
+
+const deviceAuth = (req, res, next) => {
+  const key = req.get('x-device-key');
+  const d = key && db.prepare('SELECT * FROM devices WHERE device_key = ?').get(key);
+  if (!d) return res.status(401).json({ error: 'invalid device key' });
+  req.device = d;
+  db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(Date.now(), d.id);
+  next();
+};
+
+// ---------- admin: set up merchants & phones ----------
+app.post('/admin/merchants', adminAuth, (req, res) => {
+  const { name, webhook_url, pay_instructions } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const m = { id: rid('mer', 6), name, api_key: rid('sk', 24), webhook_url: webhook_url || null,
+    webhook_secret: rid('whsec', 24), pay_instructions: pay_instructions || null, created_at: Date.now() };
+  db.prepare(`INSERT INTO merchants (id,name,api_key,webhook_url,webhook_secret,pay_instructions,created_at)
+    VALUES (@id,@name,@api_key,@webhook_url,@webhook_secret,@pay_instructions,@created_at)`).run(m);
+  res.status(201).json(m);
+});
+
+app.post('/admin/devices', adminAuth, (req, res) => {
+  const { merchant_id, name } = req.body || {};
+  if (!db.prepare('SELECT 1 FROM merchants WHERE id = ?').get(merchant_id)) return res.status(404).json({ error: 'merchant not found' });
+  const d = { id: rid('dev', 6), merchant_id, name: name || 'Phone', device_key: rid('dk', 24), created_at: Date.now() };
+  db.prepare('INSERT INTO devices (id,merchant_id,name,device_key,created_at) VALUES (@id,@merchant_id,@name,@device_key,@created_at)').run(d);
+  res.status(201).json(d);
+});
+
+
+// ---------- admin dashboard API ----------
+function createPayment(merchantId, { amount, reference, provider, return_url, metadata, currency }, base) {
+  const now = Date.now();
+  const p = { id: rid('pay'), merchant_id: merchantId, reference: reference || null, amount: +amount,
+    currency: currency || 'ETB', provider: provider || null, return_url: return_url || null,
+    metadata: metadata ? JSON.stringify(metadata) : null, created_at: now, expires_at: now + cfg.paymentTtlMs };
+  db.prepare(`INSERT INTO payments (id,merchant_id,reference,amount,currency,provider,return_url,metadata,created_at,expires_at)
+    VALUES (@id,@merchant_id,@reference,@amount,@currency,@provider,@return_url,@metadata,@created_at,@expires_at)`).run(p);
+  return { id: p.id, status: 'pending', amount: p.amount, expires_at: p.expires_at, checkout_url: `${base}/pay/${p.id}` };
+}
+
+app.get('/admin/overview', adminAuth, (_req, res) => {
+  res.json({
+    merchants: db.prepare('SELECT * FROM merchants ORDER BY created_at DESC').all(),
+    devices: db.prepare('SELECT d.*, m.name AS merchant_name FROM devices d JOIN merchants m ON m.id=d.merchant_id ORDER BY d.created_at DESC').all(),
+    stats: {
+      payments_total: db.prepare('SELECT COUNT(*) c FROM payments').get().c,
+      payments_confirmed: db.prepare("SELECT COUNT(*) c FROM payments WHERE status='confirmed'").get().c,
+      sms_total: db.prepare('SELECT COUNT(*) c FROM sms_messages').get().c,
+      sms_unparsed: db.prepare('SELECT COUNT(*) c FROM sms_messages WHERE parsed=0').get().c,
+    },
+  });
+});
+app.get('/admin/payments', adminAuth, (_req, res) => res.json(db.prepare(
+  'SELECT p.*, m.name AS merchant_name FROM payments p JOIN merchants m ON m.id=p.merchant_id ORDER BY p.created_at DESC LIMIT 200').all()));
+app.get('/admin/sms', adminAuth, (_req, res) => res.json(db.prepare(
+  'SELECT s.*, d.name AS device_name FROM sms_messages s JOIN devices d ON d.id=s.device_id ORDER BY s.received_at DESC LIMIT 200').all()));
+app.post('/admin/payments', adminAuth, (req, res) => {
+  const b = req.body || {};
+  if (!db.prepare('SELECT 1 FROM merchants WHERE id=?').get(b.merchant_id)) return res.status(404).json({ error: 'merchant not found' });
+  if (!(+b.amount > 0)) return res.status(400).json({ error: 'amount must be > 0' });
+  res.status(201).json(createPayment(b.merchant_id, b, `${req.protocol}://${req.get('host')}`));
+});
+app.post('/admin/simulate-sms', adminAuth, (req, res) => {
+  const { device_id, sender, body } = req.body || {};
+  const d = db.prepare('SELECT * FROM devices WHERE id=?').get(device_id);
+  if (!d) return res.status(404).json({ error: 'device not found' });
+  if (!body) return res.status(400).json({ error: 'body required' });
+  res.json(ingestSms(d, { sender, body, timestamp: Date.now() }));
+});
+app.get('/admin', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'admin.html')));
+
+// ---------- device (Android app) ----------
+// The Android app forwards every incoming SMS here.
+function ingestSms(device, { sender, body, timestamp }) {
+  const parsed = parseSms(sender, body);
+  const row = {
+    device_id: device.id, merchant_id: device.merchant_id, sender: sender || null, body,
+    provider: parsed && parsed.provider, txn_id: parsed && parsed.txnId, amount: parsed && parsed.amount,
+    payer: parsed && parsed.payer, sms_time: timestamp ? +timestamp : null, received_at: Date.now(), parsed: parsed ? 1 : 0,
+  };
+  try {
+    db.prepare(`INSERT INTO sms_messages (device_id,merchant_id,sender,body,provider,txn_id,amount,payer,sms_time,received_at,parsed)
+      VALUES (@device_id,@merchant_id,@sender,@body,@provider,@txn_id,@amount,@payer,@sms_time,@received_at,@parsed)`).run(row);
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) return { stored: false, duplicate: true };
+    throw e;
+  }
+  return { stored: true, parsed: !!parsed, provider: row.provider, txn_id: row.txn_id, amount: row.amount };
+}
+
+app.post('/api/device/sms', deviceAuth, (req, res) => {
+  const { body } = req.body || {};
+  if (!body) return res.status(400).json({ error: 'body required' });
+  const r = ingestSms(req.device, req.body);
+  res.status(r.duplicate ? 200 : 201).json(r);
+});
+
+app.post('/api/device/heartbeat', deviceAuth, (req, res) => res.json({ ok: true, server_time: Date.now() }));
+
+// ---------- merchant API (your apps / websites call these server-side) ----------
+app.post('/api/payments', merchantAuth, (req, res) => {
+  if (!(+(req.body || {}).amount > 0)) return res.status(400).json({ error: 'amount must be > 0' });
+  res.status(201).json(createPayment(req.merchant.id, req.body, `${req.protocol}://${req.get('host')}`));
+});
+
+app.get('/api/payments/:id', merchantAuth, (req, res) => {
+  const p = db.prepare('SELECT * FROM payments WHERE id = ? AND merchant_id = ?').get(req.params.id, req.merchant.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  res.json({ ...publicPayment(p, req.merchant), txn_id: p.txn_id, metadata: p.metadata && JSON.parse(p.metadata) });
+});
+
+// Merchant can also verify server-side (e.g. their own form collects the txn number)
+app.post('/api/payments/:id/verify', merchantAuth, async (req, res) => {
+  const own = db.prepare('SELECT 1 FROM payments WHERE id = ? AND merchant_id = ?').get(req.params.id, req.merchant.id);
+  if (!own) return res.status(404).json({ error: 'not found' });
+  res.json(await runVerify(req.params.id, req.body && req.body.transaction_id, req.merchant));
+});
+
+// ---------- public (customer browser, uses the unguessable payment id) ----------
+app.get('/api/public/payments/:id', (req, res) => {
+  const p = db.prepare('SELECT * FROM payments WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  const m = db.prepare('SELECT * FROM merchants WHERE id = ?').get(p.merchant_id);
+  res.json(publicPayment(p, m));
+});
+
+app.post('/api/public/payments/:id/verify', async (req, res) => {
+  const p = db.prepare('SELECT * FROM payments WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  const m = db.prepare('SELECT * FROM merchants WHERE id = ?').get(p.merchant_id);
+  const r = await runVerify(p.id, req.body && req.body.transaction_id, m);
+  res.json({ ok: r.ok, code: r.code, message: r.message });
+});
+
+async function runVerify(paymentId, txn, merchant) {
+  const before = db.prepare('SELECT status FROM payments WHERE id = ?').get(paymentId);
+  const r = verifyPayment(paymentId, txn);
+  if (r.code === 'confirmed' && before.status !== 'confirmed') {
+    sendWebhook(merchant, 'payment.confirmed', publicPayment(r.payment, merchant)); // async, not awaited
+  }
+  return { ok: r.ok, code: r.code, message: r.message, status: r.payment ? r.payment.status : undefined };
+}
+
+// ---------- hosted checkout page ----------
+app.get('/pay/:id', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'pay.html')));
+app.get('/health', (_req, res) => res.json({ ok: true }));
+
+app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'server error' }); });
+
+module.exports = app;
+===== END FILE =====
+
+===== FILE: src/server.js =====
+const app = require('./app');
+const cfg = require('./config');
+if (cfg.adminKey === 'dev-admin-key') console.warn('WARNING: set ADMIN_KEY in .env before deploying');
+app.listen(cfg.port, () => console.log(`Payment verifier running on http://localhost:${cfg.port}`));
+===== END FILE =====
+
+===== FILE: public/pay.html =====
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confirm payment</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#14181f;--muted:#5b6472;--accent:#0b7a53;--err:#b42318;--bd:#e3e6eb}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--fg:#eef1f5;--muted:#9aa3b0;--accent:#35c48d;--err:#ff8a80;--bd:#272e38}}
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);display:grid;place-items:center;min-height:100vh;padding:16px;box-sizing:border-box}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:24px;width:100%;max-width:420px}
+  h1{font-size:20px;margin:0 0 4px}.muted{color:var(--muted);font-size:14px}
+  .amt{font-size:32px;font-weight:700;margin:12px 0}
+  .box{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:12px;margin:12px 0;white-space:pre-wrap;font-size:14px}
+  input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--fg)}
+  button{width:100%;margin-top:12px;padding:12px;font-size:16px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.6}#msg{margin-top:12px;font-size:14px;min-height:20px}.err{color:var(--err)}.ok{color:var(--accent);font-weight:600}
+</style></head><body>
+<div class="card" id="c"><p class="muted">Loading…</p></div>
+<script>
+const id = location.pathname.split('/').pop();
+const c = document.getElementById('c');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+
+async function load(){
+  const r = await fetch('/api/public/payments/'+id);
+  if(!r.ok){ c.innerHTML='<h1>Payment not found</h1>'; return; }
+  render(await r.json());
+}
+function render(p){
+  if(p.status==='confirmed'){ done(p); return; }
+  c.innerHTML = `<h1>Pay ${esc(p.merchant)}</h1>
+    <div class="muted">${p.reference?'Ref: '+esc(p.reference):''}</div>
+    <div class="amt">${esc(p.amount)} ${esc(p.currency)}</div>
+    ${p.instructions?`<div class="box">${esc(p.instructions)}</div>`:''}
+    <p class="muted">After paying, enter the transaction number from your confirmation SMS.</p>
+    <input id="t" placeholder="Transaction number" autocomplete="off" autocapitalize="characters">
+    <button id="b">Verify payment</button><div id="msg"></div>`;
+  const b = document.getElementById('b'), t = document.getElementById('t'), m = document.getElementById('msg');
+  b.onclick = async () => {
+    b.disabled = true; m.className=''; m.textContent='Checking…';
+    try{
+      const r = await fetch(`/api/public/payments/${id}/verify`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction_id:t.value})});
+      const d = await r.json();
+      if(d.ok){ load(); return; }
+      m.className='err'; m.textContent=d.message || 'Could not verify.';
+    }catch(e){ m.className='err'; m.textContent='Network error. Try again.'; }
+    b.disabled=false;
+  };
+}
+function done(p){
+  c.innerHTML = `<h1 class="ok">✓ Payment confirmed</h1><div class="amt">${esc(p.amount)} ${esc(p.currency)}</div>
+    <p class="muted">Paid to ${esc(p.merchant)}.</p>${p.return_url?`<a href="${esc(p.return_url)}"><button>Continue</button></a>`:''}`;
+}
+load();
+</script></body></html>
+===== END FILE =====
+
+===== FILE: public/admin.html =====
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Payment Verifier – Admin</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#14181f;--muted:#5b6472;--accent:#0b7a53;--err:#b42318;--bd:#e3e6eb;--warn:#b54708}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--fg:#eef1f5;--muted:#9aa3b0;--accent:#35c48d;--err:#ff8a80;--bd:#272e38;--warn:#fdb022}}
+  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+  header{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
+  main{max-width:1000px;margin:0 auto;padding:16px}
+  nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+  nav button{background:var(--card);color:var(--fg);border:1px solid var(--bd);padding:8px 14px;border-radius:8px;cursor:pointer}
+  nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px;overflow-x:auto}
+  h2{margin:0 0 10px;font-size:17px}h3{margin:14px 0 6px;font-size:15px}
+  input,select,textarea{padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;width:100%}
+  label{font-size:13px;color:var(--muted);display:block;margin:8px 0 3px}
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  button.p{background:var(--accent);color:#fff;border:0;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:600;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+  th{color:var(--muted);font-weight:600}code{font-size:12px;word-break:break-all;background:var(--bg);padding:1px 5px;border-radius:5px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:var(--bg);border-radius:10px;padding:12px}.stat b{font-size:24px;display:block}
+  .tag{padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--bd)}.confirmed{color:var(--accent)}.expired{color:var(--err)}.pending{color:var(--warn)}
+  .out{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;margin-top:10px;font-size:13px;white-space:pre-wrap;word-break:break-all;display:none}
+  .muted{color:var(--muted)}.hide{display:none}
+</style></head><body>
+<header><b>Payment Verifier · Admin</b><button id="logout" class="hide" style="background:none;border:1px solid var(--bd);color:var(--fg);border-radius:8px;padding:6px 12px;cursor:pointer">Log out</button></header>
+<main>
+<div id="login" class="card"><h2>Admin login</h2><label>Admin key (ADMIN_KEY from your server settings)</label>
+  <input id="key" type="password" autocomplete="off"><button class="p" id="go">Log in</button><div id="lerr" class="muted"></div></div>
+
+<div id="app" class="hide">
+  <nav id="tabs"></nav>
+  <section id="t-overview"></section><section id="t-merchants" class="hide"></section><section id="t-devices" class="hide"></section>
+  <section id="t-payments" class="hide"></section><section id="t-sms" class="hide"></section><section id="t-test" class="hide"></section>
+</div></main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = t => t ? new Date(t).toLocaleString() : '—';
+let KEY = sessionStorage.getItem('ak') || '', DATA = null;
+const TABS = ['overview','merchants','devices','payments','sms','test'];
+const LABEL = {overview:'Overview',merchants:'Merchants',devices:'Phones / Devices',payments:'Payments',sms:'SMS log',test:'Test tool'};
+
+async function api(path, body){
+  const r = await fetch('/admin/'+path, {method: body?'POST':'GET', headers:{'x-admin-key':KEY,'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined});
+  const d = await r.json().catch(()=>({})); if(r.status===401) throw new Error('auth'); if(!r.ok) throw new Error(d.error||'error'); return d;
+}
+function show(tab){
+  TABS.forEach(t => { $('#t-'+t).classList.toggle('hide', t!==tab); });
+  [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t===tab));
+  render(tab);
+}
+async function start(){
+  try{ DATA = await api('overview'); }catch(e){ $('#lerr').textContent = 'Wrong admin key.'; $('#login').classList.remove('hide'); $('#app').classList.add('hide'); return; }
+  sessionStorage.setItem('ak', KEY); $('#login').classList.add('hide'); $('#app').classList.remove('hide'); $('#logout').classList.remove('hide');
+  $('#tabs').innerHTML = TABS.map(t=>`<button data-t="${t}">${LABEL[t]}</button>`).join('');
+  $('#tabs').onclick = e => e.target.dataset.t && show(e.target.dataset.t);
+  show('overview');
+}
+$('#go').onclick = () => { KEY = $('#key').value; start(); };
+$('#logout').onclick = () => { sessionStorage.removeItem('ak'); location.reload(); };
+if(KEY) start();
+
+const optM = () => DATA.merchants.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+const optD = () => DATA.devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} (${esc(d.merchant_name)})</option>`).join('');
+const st = s => `<span class="tag ${esc(s)}">${esc(s)}</span>`;
+
+async function render(tab){
+  DATA = await api('overview'); const el = $('#t-'+tab);
+  if(tab==='overview'){ const s=DATA.stats;
+    el.innerHTML = `<div class="card"><h2>Overview</h2><div class="stats">
+      <div class="stat"><b>${s.payments_confirmed}/${s.payments_total}</b>payments confirmed</div>
+      <div class="stat"><b>${s.sms_total}</b>SMS received</div><div class="stat"><b>${s.sms_unparsed}</b>SMS not understood</div>
+      <div class="stat"><b>${DATA.devices.length}</b>phones</div></div>
+      <p class="muted">Start here: 1) Merchants → create one. 2) Phones → add a phone for it. 3) Test tool → simulate a payment end to end.</p></div>`; }
+  if(tab==='merchants'){
+    el.innerHTML = `<div class="card"><h2>New merchant</h2><div class="row">
+      <div><label>Name</label><input id="mn"></div><div><label>Webhook URL (optional)</label><input id="mw" placeholder="https://yoursite.com/webhook"></div></div>
+      <label>Payment instructions shown to customers</label><textarea id="mi" rows="2" placeholder="Send to Telebirr 09XXXXXXXX (Shop name)"></textarea>
+      <button class="p" id="mc">Create merchant</button><div class="out" id="mo"></div></div>
+      <div class="card"><h2>Merchants</h2><table><tr><th>Name</th><th>API key</th><th>Webhook secret</th><th>Webhook URL</th></tr>
+      ${DATA.merchants.map(m=>`<tr><td>${esc(m.name)}<br><span class="muted">${esc(m.id)}</span></td><td><code>${esc(m.api_key)}</code></td><td><code>${esc(m.webhook_secret)}</code></td><td>${esc(m.webhook_url||'—')}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">None yet</td></tr>'}</table></div>`;
+    $('#mc').onclick = async()=>{ try{ await api('merchants',{name:$('#mn').value,webhook_url:$('#mw').value||undefined,pay_instructions:$('#mi').value||undefined}); render('merchants'); }catch(e){ out('#mo',e.message);} }; }
+  if(tab==='devices'){
+    el.innerHTML = `<div class="card"><h2>Add a phone</h2><div class="row"><div><label>Merchant</label><select id="dm">${optM()}</select></div>
+      <div><label>Phone name</label><input id="dn" value="Shop phone"></div></div><button class="p" id="dc">Create device key</button><div class="out" id="do"></div></div>
+      <div class="card"><h2>Phones</h2><table><tr><th>Name</th><th>Merchant</th><th>Device key (put in Android app)</th><th>Last seen</th></tr>
+      ${DATA.devices.map(d=>`<tr><td>${esc(d.name)}<br><span class="muted">${esc(d.id)}</span></td><td>${esc(d.merchant_name)}</td><td><code>${esc(d.device_key)}</code></td><td>${fmt(d.last_seen_at)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">None yet</td></tr>'}</table></div>`;
+    $('#dc').onclick = async()=>{ try{ await api('devices',{merchant_id:$('#dm').value,name:$('#dn').value}); render('devices'); }catch(e){ out('#do',e.message);} }; }
+  if(tab==='payments'){ const r = await api('payments');
+    el.innerHTML = `<div class="card"><h2>Payments</h2><table><tr><th>Created</th><th>Merchant</th><th>Ref</th><th>Amount</th><th>Status</th><th>Txn no.</th><th>Attempts</th></tr>
+      ${r.map(p=>`<tr><td>${fmt(p.created_at)}</td><td>${esc(p.merchant_name)}</td><td>${esc(p.reference||'—')}</td><td>${esc(p.amount)} ${esc(p.currency)}</td><td>${st(p.status)}</td><td>${esc(p.txn_id||'—')}</td><td>${p.attempts}</td></tr>`).join('')||'<tr><td colspan=7 class="muted">None yet</td></tr>'}</table></div>`; }
+  if(tab==='sms'){ const r = await api('sms');
+    el.innerHTML = `<div class="card"><h2>SMS received from phones</h2><p class="muted">Red "not understood" rows = the parser could not read them. Send these to the developer to fix parsing.</p><table><tr><th>Received</th><th>Phone</th><th>Sender</th><th>Parsed</th><th>Message</th></tr>
+      ${r.map(s=>`<tr><td>${fmt(s.received_at)}</td><td>${esc(s.device_name)}</td><td>${esc(s.sender||'—')}</td>
+      <td>${s.parsed?`${esc(s.provider)}<br>${esc(s.amount)} · <code>${esc(s.txn_id)}</code>${s.claimed_payment_id?'<br><span class="confirmed">used</span>':''}`:'<span class="expired">not understood</span>'}</td><td>${esc(s.body)}</td></tr>`).join('')||'<tr><td colspan=5 class="muted">None yet</td></tr>'}</table></div>`; }
+  if(tab==='test'){
+    const sample='Dear Abebe You have received ETB 100.00 from Kebede(2519****12) on 01/01/2026 10:00:00. Your transaction number is CAB1C2D3E4. Thank you.';
+    el.innerHTML = `<div class="card"><h2>1. Create a test payment</h2><div class="row"><div><label>Merchant</label><select id="tm">${optM()}</select></div>
+      <div><label>Amount (ETB)</label><input id="ta" type="number" value="100"></div></div><button class="p" id="tp">Create payment</button><div class="out" id="tpo"></div></div>
+      <div class="card"><h2>2. Pretend a phone received an SMS</h2><p class="muted">Paste a real SMS here too to check the parser reads it.</p>
+      <div class="row"><div><label>Phone</label><select id="sd">${optD()}</select></div><div><label>Sender ID</label><input id="ss" value="127"></div></div>
+      <label>SMS text</label><textarea id="sb" rows="4">${esc(sample)}</textarea><button class="p" id="sp">Send SMS</button><div class="out" id="spo"></div></div>
+      <p class="muted">3. Open the checkout link from step 1 and enter the transaction number from the SMS (CAB1C2D3E4 for the sample).</p>`;
+    $('#tp').onclick = async()=>{ try{ const r=await api('payments',{merchant_id:$('#tm').value,amount:+$('#ta').value,reference:'admin-test'}); out('#tpo','Checkout link:\n'+r.checkout_url,r.checkout_url);}catch(e){out('#tpo',e.message);} };
+    $('#sp').onclick = async()=>{ try{ const r=await api('simulate-sms',{device_id:$('#sd').value,sender:$('#ss').value,body:$('#sb').value}); out('#spo', r.duplicate?'Already received (duplicate transaction number).': r.parsed?`Understood ✓\nProvider: ${r.provider}\nAmount: ${r.amount}\nTransaction number: ${r.txn_id}`:'Stored but NOT understood by the parser ✗'); }catch(e){out('#spo',e.message);} };
+  }
+}
+function out(sel,text,link){ const o=$(sel); o.style.display='block'; o.textContent=text; if(link){ const a=document.createElement('a'); a.href=link; a.target='_blank'; a.textContent=' Open'; o.appendChild(a);} }
+</script></body></html>
+===== END FILE =====
+
+===== FILE: test/smoke.js =====
+// End-to-end test: node test/smoke.js   (uses a temp DB, starts its own server + webhook receiver)
+process.env.DB_PATH = ':memory:'; process.env.ADMIN_KEY = 'testadmin';
+const http = require('http'); const assert = require('assert');
+const app = require('../src/app'); const { sign } = require('../src/webhook');
+
+(async () => {
+  let hook = null;
+  const rx = http.createServer((q, s) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { hook = { body: b, sig: q.headers['x-signature'] }; s.end('ok'); }); }).listen(0);
+  const srv = app.listen(0); const base = `http://localhost:${srv.address().port}`;
+  const J = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }).then(r => r.json());
+
+  const m = await J('/admin/merchants', { name: 'T', webhook_url: `http://localhost:${rx.address().port}/h` }, { 'x-admin-key': 'testadmin' });
+  const d = await J('/admin/devices', { merchant_id: m.id }, { 'x-admin-key': 'testadmin' });
+  const auth = { Authorization: `Bearer ${m.api_key}` };
+
+  const p1 = await J('/api/payments', { amount: 100, reference: 'order-1', provider: 'telebirr' }, auth);
+  assert(p1.checkout_url.includes('/pay/pay_'));
+
+  let r = await J(`/api/public/payments/${p1.id}/verify`, { transaction_id: 'CAB1C2D3E4' });
+  assert.equal(r.code, 'not_found'); console.log('✓ not found before SMS arrives');
+
+  const sms = 'Dear Abebe You have received ETB 100.00 from Kebede(2519****12) on 01/01/2026 10:00:00. Your transaction number is CAB1C2D3E4. Thank you.';
+  const s = await J('/api/device/sms', { sender: '127', body: sms, timestamp: Date.now() }, { 'x-device-key': d.device_key });
+  assert(s.stored && s.parsed && s.amount === 100 && s.txn_id === 'CAB1C2D3E4'); console.log('✓ SMS parsed', s);
+
+  const dup = await J('/api/device/sms', { sender: '127', body: sms }, { 'x-device-key': d.device_key });
+  assert(dup.duplicate); console.log('✓ duplicate SMS ignored');
+
+  r = await J(`/api/public/payments/${p1.id}/verify`, { transaction_id: ' cab1c2d3e4 ' });
+  assert.equal(r.code, 'confirmed'); console.log('✓ confirmed (case/space insensitive)');
+
+  await new Promise(r => setTimeout(r, 300));
+  assert(hook && hook.sig === sign(m.webhook_secret, hook.body)); console.log('✓ signed webhook delivered');
+
+  const p2 = await J('/api/payments', { amount: 100 }, auth);
+  r = await J(`/api/public/payments/${p2.id}/verify`, { transaction_id: 'CAB1C2D3E4' });
+  assert.equal(r.code, 'already_used'); console.log('✓ txn number cannot be reused');
+
+  const p3 = await J('/api/payments', { amount: 500 }, auth);
+  await J('/api/device/sms', { sender: '127', body: sms.replace('100.00', '50.00').replace('CAB1C2D3E4', 'ZZZ9Y8X7W6') }, { 'x-device-key': d.device_key });
+  r = await J(`/api/public/payments/${p3.id}/verify`, { transaction_id: 'ZZZ9Y8X7W6' });
+  assert.equal(r.code, 'amount_mismatch'); console.log('✓ underpayment rejected');
+
+  const cbe = 'Dear Sara your Account 1*****1234 has been Credited with ETB 250.00 from Dawit, on 01/01/2026 at 11:00:00 with Ref No FT26001ABCDE Your Current Balance is ETB 9,000.00';
+  const s2 = await J('/api/device/sms', { sender: 'CBE', body: cbe }, { 'x-device-key': d.device_key });
+  assert(s2.parsed && s2.provider === 'cbe' && s2.amount === 250); console.log('✓ CBE SMS parsed', s2.txn_id);
+
+  // REAL sender-side Telebirr SMS (debit) must NEVER count as a received payment
+  const real = 'Dear Abenezer\nYou have transferred ETB 50.00 to ABDULFETAH JEMAL (2519****9297) on 17/12/2026 20:14:09. Your transaction number is DLH8PHHON2. The service fee is ETB 0.87 and 15% VAT on the service fee is ETB 0.13. Your current E-Money Account balance is ETB 49.25. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DLH8PHHON2.\n\nThank you for using telebirr\nEthio telecom';
+  const dbt = await J('/api/device/sms', { sender: '127', body: real }, { 'x-device-key': d.device_key });
+  assert(dbt.stored && !dbt.parsed); console.log('✓ real "transferred" (debit) SMS ignored');
+  // Receiver-side version in the same style (txn number identical on both sides)
+  const rcv = 'Dear Abdulfetah\nYou have received ETB 50.00 from Abenezer (2519****1234) on 17/12/2026 20:14:09. Your transaction number is DLH8PHHON2. Your current E-Money Account balance is ETB 99.00. Thank you for using telebirr\nEthio telecom';
+  const rr = await J('/api/device/sms', { sender: '127', body: rcv }, { 'x-device-key': d.device_key });
+  assert(rr.parsed && rr.amount === 50 && rr.txn_id === 'DLH8PHHON2'); console.log('✓ receiver-style SMS parsed', rr.txn_id);
+
+  const bad = await fetch(base + '/api/device/sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(bad.status, 401); console.log('✓ device auth enforced');
+  const A = { 'x-admin-key': 'testadmin' };
+  const ov = await fetch(base + '/admin/overview', { headers: A }).then(r => r.json());
+  assert(ov.merchants.length === 1 && ov.stats.payments_confirmed === 1); console.log('✓ admin overview');
+  const ap = await J('/admin/payments', { merchant_id: m.id, amount: 10 }, A); assert(ap.checkout_url);
+  const sim = await J('/admin/simulate-sms', { device_id: d.id, sender: '127', body: sms.replace('CAB1C2D3E4', 'QQQ1WWW2EE').replace('100.00','10.00') }, A);
+  assert(sim.parsed); r = await J(`/api/public/payments/${ap.id}/verify`, { transaction_id: 'QQQ1WWW2EE' });
+  assert.equal(r.code, 'confirmed'); console.log('✓ admin test tool flow');
+  const page = await fetch(base + '/admin'); assert.equal(page.status, 200); console.log('✓ admin page served');
+  console.log('\nALL TESTS PASSED'); srv.close(); rx.close(); process.exit(0);
+})().catch(e => { console.error('FAILED', e); process.exit(1); });
+===== END FILE =====
+
+===== FILE: docs/ANDROID_SPEC.md =====
+# Android app spec (next phase)
+Purpose: run on the merchant's phone, forward incoming payment SMS to the server.
+
+**Setup screen**: server URL + device key (from `POST /admin/devices`), "Test connection" (calls `/api/device/heartbeat`).
+**Permissions**: RECEIVE_SMS, (optional) READ_SMS for backfill, POST_NOTIFICATIONS, battery-optimization exemption.
+**Core**: `BroadcastReceiver` for `SMS_RECEIVED` → enqueue to Room DB (pending) → WorkManager uploads
+`POST /api/device/sms {sender, body, timestamp}` with header `x-device-key`; retry with backoff until 2xx
+(`duplicate:true` counts as success). Foreground service + persistent notification so Android doesn't kill it.
+**UI**: status (connected / last heartbeat), list of recent forwarded SMS with sync state, filter to only forward
+configured sender IDs (e.g. 127, CBE).
+**Stack**: Kotlin, Jetpack Compose, Room, WorkManager, Retrofit/OkHttp.
+Note: Google Play restricts SMS permissions; distribute as a private APK (sideload) for your own phones.
+===== END FILE =====
+
+===== FILE: docs/REAL_SMS_SAMPLES.md =====
+# Real SMS samples (private data removed where possible)
+
+## Telebirr – SENDER side (debit). Must be IGNORED by the verifier.
+Dear Abenezer
+You have transferred ETB 50.00 to ABDULFETAH JEMAL (2519****9297) on 17/12/2026 20:14:09. Your transaction number is DLH8PHHON2. The service fee is ETB 0.87 and 15% VAT on the service fee is ETB 0.13. Your current E-Money Account balance is ETB 49.25. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DLH8PHHON2.
+Thank you for using telebirr
+Ethio telecom
+
+Facts: txn number = 10 chars A-Z0-9 after "Your transaction number is". Date format dd/mm/yyyy hh:mm:ss.
+The RECEIVER gets a similar message ("You have received ETB ... from ...") with the SAME transaction number.
+STILL NEEDED: a real receiver-side sample + its sender ID (shown on the phone, probably 127) to confirm the parser.
+===== END FILE =====
+
+===== FILE: PROJECT_CONTEXT.md =====
+# PROJECT CONTEXT (paste/attach this when continuing in Google AI Studio)
+
+## Goal
+Build a lightweight "Chapa-like" payment confirmation system WITHOUT a payment gateway:
+customer pays to the merchant's normal Telebirr/bank account → merchant phone gets an SMS →
+Android app forwards SMS to our server → customer enters transaction number on a checkout page →
+server matches SMS ↔ txn number and returns **confirmed**. Other apps/websites integrate via API + webhook.
+
+## Status
+- [x] Backend (Node 18+, Express, SQLite via better-sqlite3) — DONE, smoke-tested (`npm test`)
+- [x] Hosted checkout page `public/pay.html`
+- [x] Merchant API, device API, admin API, signed webhooks
+- [ ] Android app (Kotlin) — spec in `docs/ANDROID_SPEC.md`  ← NEXT
+- [x] Admin dashboard at /admin (merchants, phones, payments, SMS log, test tool)
+- [ ] Verify SMS parsers against REAL SMS samples (`src/parsers.js`, `docs/ADDING_A_PROVIDER.md`)
+- [ ] Deploy (HTTPS required; see docs/DEPLOY.md, Dockerfile included) + swap SQLite for Postgres if hosting is ephemeral
+
+## Architecture / files
+- `src/db.js`       schema + connection (only file to change for another database)
+- `src/parsers.js`  provider SMS parsers (telebirr, cbe, generic fallback)
+- `src/verify.js`   matching rules (single source of truth for "confirmed")
+- `src/app.js`      all HTTP routes
+- `src/webhook.js`  HMAC-signed webhook sender with retries
+- `public/pay.html` hosted checkout page (no build step)
+- `test/smoke.js`   end-to-end test
+
+## Decisions
+- Per-merchant isolation: each merchant has devices; SMS only matches payments of the same merchant.
+- Payment ids are random 96-bit; the public verify endpoint relies on that + attempt limits.
+- Timestamps are epoch milliseconds. Currency defaults to ETB.
+- SMS format regexes are best guesses — MUST be validated with real messages.
+
+## Instructions for the AI continuing this
+Keep Node/Express + the existing file layout. Don't remove the security rules in `verify.js`.
+Run `npm test` after every change.
+
+## Real SMS findings
+See docs/REAL_SMS_SAMPLES.md. Telebirr debit ("You have transferred") SMS is ignored by design.
+Receiver-side ("You have received") real sample still needed to confirm the telebirr parser.
+===== END FILE =====

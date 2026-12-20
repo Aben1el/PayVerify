@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayVerify SMS – Admin Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-top: #dde4ec;
+      --bg-bot: #d2dbe5;
+      --fg: #0f172a;
+      --muted: #526071;
+      --glass: rgba(255, 255, 255, 0.42);
+      --glass-strong: rgba(255, 255, 255, 0.56);
+      --glass-inset: rgba(255, 255, 255, 0.28);
+      --glass-btn: rgba(255, 255, 255, 0.58);
+      --input-bg: rgba(255, 255, 255, 0.56);
+      --bd: rgba(255, 255, 255, 0.72);
+      --bd-inner: rgba(15, 23, 42, 0.08);
+      --dark: #0f172a;
+      --dark-hover: #1e293b;
+      --accent: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --accent-fg: #047857;
+      --err: #b91c1c;
+      --warn: #b45309;
+      --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68), 0 10px 28px -12px rgba(15, 23, 42, 0.12);
+      --shadow-nav: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 12px 30px -12px rgba(15, 23, 42, 0.16);
+      --code-bg: rgba(255, 255, 255, 0.58);
+      --row-hover: rgba(255, 255, 255, 0.34);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: var(--fg);
+      background-color: var(--bg-top);
+      background-image:
+        radial-gradient(65% 50% at 15% 8%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 70%),
+        radial-gradient(55% 48% at 85% 14%, rgba(203, 213, 225, 0.55) 0%, rgba(203, 213, 225, 0) 72%),
+        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bot) 100%);
+      background-attachment: fixed;
+    }
+    code, pre, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Single Top-Middle Floating Glass Navbar */
+    .nav-wrap {
+      position: sticky;
+      top: 14px;
+      z-index: 40;
+      padding: 14px 16px 0;
+      display: flex;
+      justify-content: center;
+    }
+    .floating-nav {
+      width: 100%;
+      max-width: 1040px;
+      min-height: 52px;
+      padding: 6px 12px;
+      border-radius: 16px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--bd);
+      box-shadow: var(--shadow-nav);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand-group { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      text-decoration: none;
+      color: var(--fg);
+      font-weight: 700;
+      font-size: 14.5px;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      padding: 4px 6px;
+    }
+    .v-div { width: 1px; height: 18px; background: rgba(15, 23, 42, 0.14); flex-shrink: 0; }
+
+    .nav-links, .nav-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 9px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .nav-link:hover { color: var(--fg); background: rgba(255, 255, 255, 0.5); }
+
+    .nav-tabs button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      min-height: 34px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+    .nav-tabs button:hover { color: var(--fg); background: rgba(255, 255, 255, 0.48); }
+    .nav-tabs button:active { transform: scale(0.98); }
+    .nav-tabs button.on {
+      background: rgba(15, 23, 42, 0.08);
+      color: var(--fg);
+      border-color: rgba(255, 255, 255, 0.78);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    }
+    .nav-tabs svg { width: 14px; height: 14px; opacity: 0.78; flex-shrink: 0; }
+    .nav-tabs button.on svg { opacity: 1; }
+
+    .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+    main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+
+    .card {
+      background: var(--glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--bd);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+    }
+    .auth-card { max-width: 460px; margin: 44px auto 0; padding: 28px; }
+
+    .page-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .page-title {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0;
+      line-height: 1.15;
+    }
+    .page-sub { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+    .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    h2 { margin: 0 0 8px; font-size: 16.5px; font-weight: 700; letter-spacing: -0.015em; }
+    h3 { margin: 14px 0 6px; font-size: 14.5px; font-weight: 600; }
+    p { margin: 0 0 10px; }
+
+    label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      display: block;
+      margin: 10px 0 4px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      min-height: 40px;
+      border: 1px solid var(--bd-inner);
+      border-radius: 10px;
+      background: var(--input-bg);
+      color: var(--fg);
+      font: inherit;
+      font-size: 13.5px;
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(15, 23, 42, 0.32);
+      box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+    }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+
+    .btn, button.p {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-decoration: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    }
+    button.p, .btn-dark {
+      background: var(--dark);
+      color: #fff;
+      box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.25);
+    }
+    button.p { margin-top: 12px; min-height: 40px; padding: 9px 18px; font-size: 13px; }
+    button.p:hover:not(:disabled), .btn-dark:hover:not(:disabled) { background: var(--dark-hover); }
+    button.p:active:not(:disabled), .btn-dark:active:not(:disabled) { transform: scale(0.98); }
+    button.p:disabled, .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-ghost {
+      background: var(--glass-btn);
+      color: var(--fg);
+      border-color: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08);
+    }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.82); }
+    .btn-ghost:active:not(:disabled) { transform: scale(0.98); }
+    .btn-ghost.active { background: var(--dark); color: #fff; border-color: var(--dark); }
+
+    .btn-copy {
+      background: var(--glass-btn);
+      color: var(--fg);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      min-height: 26px;
+      padding: 2px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+    .btn-copy:hover { background: rgba(255, 255, 255, 0.88); }
+    .btn-copy:active { transform: scale(0.96); }
+
+    /* KPI Row */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--bd);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .stat-card.featured {
+      box-shadow:
+        inset 0 2px 0 rgba(16, 185, 129, 0.52),
+        0 10px 28px -12px rgba(5, 150, 105, 0.18);
+    }
+    .stat-k { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .stat-v { font-size: 27px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+    .stat-card.featured .stat-v { color: var(--accent-fg); }
+    .stat-sub { font-size: 12px; color: var(--muted); }
+
+    .checklist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--glass-inset);
+      border: 1px solid var(--bd-inner);
+      font-size: 13.5px;
+    }
+    .check-left { display: flex; align-items: center; gap: 10px; }
+    .check-done { color: var(--accent-fg); font-weight: 600; text-decoration: line-through; opacity: 0.8; }
+
+    .table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      text-align: left;
+      padding: 10px;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    tbody tr:hover { background: var(--row-hover); }
+    code {
+      font-size: 12px;
+      background: var(--code-bg);
+      border: 1px solid rgba(15, 23, 42, 0.06);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    td code, .out code, pre code { word-break: break-all; }
+    .key-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .actions-col { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 6px; }
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .search-input { max-width: 280px; min-height: 36px; padding: 6px 12px; font-size: 13px; }
+
+    .panel-box {
+      margin-top: 12px;
+      margin-bottom: 14px;
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--glass-inset);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+    }
+    .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .panel-actions button.p { margin-top: 0; }
+    pre.snippet {
+      margin: 8px 0 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid var(--bd-inner);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+
+    .status-txt { font-weight: 600; font-size: 12.5px; text-transform: capitalize; white-space: nowrap; }
+    .confirmed { color: var(--accent-fg); }
+    .expired { color: var(--err); }
+    .pending { color: var(--warn); }
+
+    .out {
+      background: var(--glass-inset);
+      border: 1px solid var(--bd-inner);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-top: 12px;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      display: none;
+    }
+    .notice {
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--bd);
+      border-radius: 14px;
+      padding: 11px 16px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      color: var(--fg);
+      box-shadow: var(--shadow);
+    }
+    .muted { color: var(--muted); }
+    .err { color: var(--err); font-size: 13px; font-weight: 500; }
+    .hide { display: none !important; }
+
+    @media (max-width: 900px) {
+      .nav-wrap { position: static; }
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .floating-nav { justify-content: center; }
+      .brand-group { width: 100%; justify-content: space-between; }
+      .v-div { display: none; }
+    }
+    @media (max-width: 560px) {
+      .stats-grid { grid-template-columns: 1fr; }
+      .card { padding: 16px; }
+      .search-input { max-width: 100%; }
+      .page-title { font-size: 22px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <header class="floating-nav">
+      <div class="brand-group">
+        <a class="brand" href="/admin">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>PayVerify</span>
+        </a>
+        <span class="v-div" aria-hidden="true"></span>
+      </div>
+
+      <nav id="pub-links" class="nav-links" aria-label="Quick links"></nav>
+
+      <nav id="tabs" class="nav-tabs hide" aria-label="Admin sections"></nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-ghost" href="/">Merchant Sign In</a>
+        <button id="logout" class="btn btn-dark hide" type="button">Log out</button>
+      </div>
+    </header>
+  </div>
+
+  <main>
+    <div id="setup" class="card auth-card hide">
+      <h2>Create your Admin Key</h2>
+      <p class="muted">
+        No <code>ADMIN_KEY</code> secret is set yet. Choose an admin password below (at least 8 characters) to lock this dashboard. You can also set <code>ADMIN_KEY</code> anytime in AI Studio Settings → Secrets.
+      </p>
+      <label for="skey">New admin key</label>
+      <input id="skey" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+      <button class="p" id="sgo" type="button">Save Admin Key</button>
+      <div id="serr" class="err" style="margin-top:8px"></div>
+    </div>
+
+    <div id="login" class="card auth-card hide">
+      <h2>Master Admin Sign In</h2>
+      <div id="login-user-mode">
+        <p class="muted">Sign in with your Master Admin username and passcode.</p>
+        <label for="adm-user">Username</label>
+        <input id="adm-user" type="text" autocomplete="username" autocapitalize="none" placeholder="Enter admin username">
+        <label for="adm-pass">Passcode</label>
+        <input id="adm-pass" type="password" autocomplete="current-password" placeholder="Enter admin passcode">
+        <button class="p" id="go-user" type="button" style="width:100%">Sign in</button>
+        <div style="margin-top:10px">
+          <button type="button" class="btn btn-ghost" id="switch-to-key" style="width:100%">Use ADMIN_KEY instead</button>
+        </div>
+      </div>
+      <div id="login-key-mode" class="hide">
+        <p class="muted">Sign in with your workspace <code>ADMIN_KEY</code> to manage merchants, Telebirr accounts, phones, and website APIs.</p>
+        <label for="key">Admin key (<code>ADMIN_KEY</code> from your server settings)</label>
+        <input id="key" type="password" autocomplete="off" placeholder="Enter ADMIN_KEY">
+        <button class="p" id="go" type="button" style="width:100%">Log in</button>
+        <div style="margin-top:10px">
+          <button type="button" class="btn btn-ghost" id="switch-to-user" style="width:100%">Sign in with username &amp; passcode</button>
+        </div>
+      </div>
+      <div id="lerr" class="err" style="margin-top:10px"></div>
+    </div>
+
+    <div id="app" class="hide">
+      <div id="storage-note" class="notice hide"></div>
+      <section id="t-overview"></section>
+      <section id="t-merchants" class="hide"></section>
+      <section id="t-devices" class="hide"></section>
+      <section id="t-payments" class="hide"></section>
+      <section id="t-sms" class="hide"></section>
+      <section id="t-test" class="hide"></section>
+    </div>
+  </main>
+
+  <script>
+    const $ = s => document.querySelector(s);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    const fmt = t => t ? new Date(t).toLocaleString() : '—';
+    let KEY = '', ADM_TOKEN = '', DATA = null, CURRENT_TAB = 'overview';
+    let PAY_ROWS = [], PAY_FILTER = 'all', PAY_SEARCH = '';
+    let SMS_ROWS = [], SMS_FILTER = 'all', SMS_SEARCH = '';
+    let EDIT_MERCHANT_ID = null;
+    let CONNECT_MERCHANT_ID = null;
+
+    const TABS = ['overview', 'merchants', 'devices', 'payments', 'sms', 'test'];
+    const LABEL = {
+      overview: 'Overview',
+      merchants: 'Merchants',
+      devices: 'Phones',
+      payments: 'Payments',
+      sms: 'SMS log',
+      test: 'Test',
+    };
+    const ICONS = {
+      overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>',
+      merchants: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></svg>',
+      devices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>',
+      payments: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>',
+      sms: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+      test: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/></svg>',
+    };
+
+    async function api(path, body, method) {
+      const m = method || (body ? 'POST' : 'GET');
+      const headers = { 'Content-Type': 'application/json' };
+      if (ADM_TOKEN) headers['Authorization'] = 'Bearer ' + ADM_TOKEN;
+      else if (KEY) headers['x-admin-key'] = KEY;
+      const r = await fetch('/admin/' + path, {
+        method: m,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) throw new Error('auth');
+      if (!r.ok) throw new Error(d.error || 'error');
+      return d;
+    }
+
+    function setLoginMode(mode) {
+      $('#lerr').textContent = '';
+      if (mode === 'key') {
+        $('#login-user-mode').classList.add('hide');
+        $('#login-key-mode').classList.remove('hide');
+      } else {
+        $('#login-key-mode').classList.add('hide');
+        $('#login-user-mode').classList.remove('hide');
+      }
+    }
+
+    function show(tab) {
+      CURRENT_TAB = tab;
+      TABS.forEach(t => { $('#t-' + t).classList.toggle('hide', t !== tab); });
+      [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+      render(tab);
+    }
+
+    async function init() {
+      try {
+        const st = await fetch('/admin/status').then(r => r.json());
+        if (!st.configured) {
+          $('#setup').classList.remove('hide');
+          $('#login').classList.add('hide');
+        } else {
+          $('#setup').classList.add('hide');
+          $('#login').classList.remove('hide');
+          setLoginMode(st.userPassConfigured ? 'user' : 'key');
+        }
+      } catch (e) {
+        $('#login').classList.remove('hide');
+        setLoginMode('user');
+      }
+    }
+
+    async function start() {
+      const btn = $('#go');
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      $('#lerr').textContent = '';
+      try {
+        DATA = await api('overview');
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = prev;
+        $('#lerr').textContent = ADM_TOKEN ? 'Session expired. Please sign in again.' : 'Wrong admin key.';
+        ADM_TOKEN = '';
+        KEY = '';
+        $('#login').classList.remove('hide');
+        $('#app').classList.add('hide');
+        return;
+      }
+      btn.disabled = false;
+      btn.textContent = prev;
+      $('#setup').classList.add('hide');
+      $('#login').classList.add('hide');
+      $('#pub-links').classList.add('hide');
+      $('#tabs').classList.remove('hide');
+      $('#app').classList.remove('hide');
+      $('#logout').classList.remove('hide');
+
+      if (DATA.storageMode === 'sqlite') {
+        $('#storage-note').classList.remove('hide');
+        $('#storage-note').innerHTML = 'Running with temporary local SQLite storage. For permanent cloud storage, add a free PostgreSQL <code>DATABASE_URL</code> (e.g. Neon or Supabase) in AI Studio Settings → Secrets.';
+      } else {
+        $('#storage-note').classList.add('hide');
+      }
+
+      $('#tabs').innerHTML = TABS.map(t => `<button type="button" data-t="${t}">${ICONS[t]}<span>${LABEL[t]}</span></button>`).join('');
+      $('#tabs').onclick = e => {
+        const btnEl = e.target.closest('button[data-t]');
+        if (btnEl) show(btnEl.dataset.t);
+      };
+      show('overview');
+    }
+
+    async function loginWithUserPass() {
+      const btn = $('#go-user');
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      $('#lerr').textContent = '';
+      try {
+        const r = await fetch('/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: $('#adm-user').value.trim(),
+            password: $('#adm-pass').value,
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          btn.disabled = false;
+          btn.textContent = prev;
+          $('#lerr').textContent = d.error || 'Invalid username or passcode.';
+          return;
+        }
+        ADM_TOKEN = d.token;
+        KEY = '';
+        $('#adm-pass').value = '';
+        btn.disabled = false;
+        btn.textContent = prev;
+        await start();
+      } catch {
+        btn.disabled = false;
+        btn.textContent = prev;
+        $('#lerr').textContent = 'Could not reach server.';
+      }
+    }
+
+    $('#switch-to-key').onclick = () => setLoginMode('key');
+    $('#switch-to-user').onclick = () => setLoginMode('user');
+    $('#go-user').onclick = loginWithUserPass;
+    $('#adm-user').addEventListener('keydown', e => { if (e.key === 'Enter') loginWithUserPass(); });
+    $('#adm-pass').addEventListener('keydown', e => { if (e.key === 'Enter') loginWithUserPass(); });
+
+    $('#sgo').onclick = async () => {
+      const val = $('#skey').value.trim();
+      $('#serr').textContent = '';
+      const r = await fetch('/admin/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: val }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        $('#serr').textContent = d.error || 'Could not save admin key.';
+        return;
+      }
+      KEY = val;
+      ADM_TOKEN = '';
+      start();
+    };
+    $('#go').onclick = () => { ADM_TOKEN = ''; KEY = $('#key').value; start(); };
+    $('#key').addEventListener('keydown', e => { if (e.key === 'Enter') { ADM_TOKEN = ''; KEY = $('#key').value; start(); } });
+    $('#skey').addEventListener('keydown', e => { if (e.key === 'Enter') $('#sgo').click(); });
+    $('#logout').onclick = async () => {
+      if (ADM_TOKEN) {
+        try { await api('logout', {}); } catch {}
+      }
+      KEY = '';
+      ADM_TOKEN = '';
+      location.reload();
+    };
+    init();
+
+    const optM = () => DATA.merchants.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+    const optD = () => DATA.devices.filter(d => !d.revoked_at).map(d => `<option value="${esc(d.id)}">${esc(d.name)} (${esc(d.merchant_name)})</option>`).join('');
+    const st = s => `<span class="status-txt ${esc(s)}">${esc(s)}</span>`;
+
+    function copyBtn(val, label) {
+      return `<button type="button" class="btn-copy" data-copy="${esc(val)}" aria-label="Copy ${esc(label)}">Copy</button>`;
+    }
+
+    document.addEventListener('click', async e => {
+      const b = e.target.closest('button[data-copy]');
+      if (!b) return;
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy || '');
+        const prev = b.textContent;
+        b.textContent = 'Copied ✓';
+        setTimeout(() => { b.textContent = prev; }, 1600);
+      } catch {
+        // clipboard may be blocked
+      }
+    });
+
+    function renderPaymentsTable() {
+      const q = PAY_SEARCH.trim().toLowerCase();
+      const filtered = PAY_ROWS.filter(p => {
+        if (PAY_FILTER !== 'all' && p.status !== PAY_FILTER) return false;
+        if (!q) return true;
+        return [p.id, p.merchant_name, p.reference, p.txn_id, p.status]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+      const tbody = $('#pay-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = filtered.map(p => `
+        <tr>
+          <td class="tabular">${fmt(p.created_at)}</td>
+          <td>${esc(p.merchant_name)}</td>
+          <td>${esc(p.reference || '—')}</td>
+          <td class="tabular"><strong>${esc(p.amount)}</strong> ${esc(p.currency)}</td>
+          <td>${st(p.status)}</td>
+          <td>${p.txn_id ? `<code>${esc(p.txn_id)}</code>` : '—'}</td>
+          <td class="tabular">${p.attempts}</td>
+          <td><a class="nav-link" href="/pay/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Checkout ↗</a></td>
+        </tr>
+      `).join('') || '<tr><td colspan="8" class="muted">No matching payments</td></tr>';
+    }
+
+    function renderSmsTable() {
+      const q = SMS_SEARCH.trim().toLowerCase();
+      const filtered = SMS_ROWS.filter(s => {
+        if (SMS_FILTER === 'parsed' && !s.parsed) return false;
+        if (SMS_FILTER === 'unparsed' && s.parsed) return false;
+        if (SMS_FILTER === 'used' && !s.claimed_payment_id) return false;
+        if (!q) return true;
+        return [s.sender, s.body, s.txn_id, s.device_name, s.provider]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+      const tbody = $('#sms-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = filtered.map(s => `
+        <tr>
+          <td class="tabular">${fmt(s.received_at)}</td>
+          <td>${esc(s.device_name)}</td>
+          <td>${esc(s.sender || '—')}</td>
+          <td>${s.parsed
+            ? `${esc(s.provider)}<br><span class="tabular">${esc(s.amount)}</span> · <code>${esc(s.txn_id)}</code>${s.claimed_payment_id ? '<br><span class="status-txt confirmed">used</span>' : ''}`
+            : '<span class="status-txt expired">not understood</span>'}</td>
+          <td>${esc(s.body)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" class="muted">No matching SMS messages</td></tr>';
+    }
+
+    async function render(tab) {
+      DATA = await api('overview');
+      const el = $('#t-' + tab);
+      const origin = location.origin;
+
+      if (tab === 'overview') {
+        const s = DATA.stats;
+        const activeDevices = DATA.devices.filter(d => !d.revoked_at);
+        const hasMerchant = DATA.merchants.length > 0;
+        const hasPhone = activeDevices.length > 0;
+        const hasConfirmed = s.payments_confirmed > 0;
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">PayVerify Overview</h1>
+              <p class="page-sub">Live payment confirmation &amp; SMS pipeline (${DATA.storageMode === 'postgres' ? 'PostgreSQL' : 'Local SQLite'})</p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-ghost" data-jump="payments">View Payments</button>
+              <button type="button" class="btn btn-ghost" data-jump="test">Run Test</button>
+              <button type="button" class="btn btn-dark" data-jump="merchants">+ New Merchant</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-k">Total Payments</div>
+              <div class="stat-v">${s.payments_total}</div>
+              <div class="stat-sub">Created checkouts</div>
+            </div>
+            <div class="stat-card featured">
+              <div class="stat-k">Payments Confirmed</div>
+              <div class="stat-v">${s.payments_confirmed}</div>
+              <div class="stat-sub">${s.payments_total ? `${Math.round((s.payments_confirmed / s.payments_total) * 100)}% completion` : 'Awaiting first claim'}</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-k">SMS Received</div>
+              <div class="stat-v">${s.sms_total}</div>
+              <div class="stat-sub">${s.sms_unparsed} not understood</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-k">Connected Phones</div>
+              <div class="stat-v">${activeDevices.length}</div>
+              <div class="stat-sub">${DATA.merchants.length} active merchant${DATA.merchants.length === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Get started with PayVerify</h2>
+            <p class="muted" style="margin-bottom:4px">Set up your Telebirr account, connect your Android phone, and integrate your website or app.</p>
+            <div class="checklist">
+              <div class="check-row">
+                <div class="check-left">
+                  <span>${hasMerchant ? '✓' : '1.'}</span>
+                  <span class="${hasMerchant ? 'check-done' : ''}">Add merchant with Telebirr user name, phone number, &amp; website webhook</span>
+                </div>
+                <button type="button" class="btn btn-ghost" data-jump="merchants">${hasMerchant ? 'Connect / Manage' : 'Open Merchants'}</button>
+              </div>
+              <div class="check-row">
+                <div class="check-left">
+                  <span>${hasPhone ? '✓' : '2.'}</span>
+                  <span class="${hasPhone ? 'check-done' : ''}">Generate a device key (<code>dk_...</code>) for your Android SMS forwarder</span>
+                </div>
+                <button type="button" class="btn btn-ghost" data-jump="devices">${hasPhone ? 'Manage' : 'Add Phone'}</button>
+              </div>
+              <div class="check-row">
+                <div class="check-left">
+                  <span>${hasConfirmed ? '✓' : '3.'}</span>
+                  <span class="${hasConfirmed ? 'check-done' : ''}">Simulate or verify your first SMS-backed checkout</span>
+                </div>
+                <button type="button" class="btn btn-dark" data-jump="test">Open Test Tool</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Master Admin Login</h2>
+            <p class="muted" style="margin-bottom:6px">Set or update your Master Admin username and passcode (stored securely hashed in the database).</p>
+            <div class="row">
+              <div><label for="ma-user">Admin Username</label><input id="ma-user" autocomplete="off" placeholder="e.g. aben1el"></div>
+              <div><label for="ma-pass">New Passcode (min 8 chars)</label><input id="ma-pass" type="password" autocomplete="new-password" placeholder="Enter new passcode"></div>
+            </div>
+            <button class="p" id="ma-save" type="button">Save Master Admin Login</button>
+            <div class="out" id="ma-out"></div>
+          </div>`;
+
+        api('account').then(acc => {
+          const inp = $('#ma-user');
+          if (inp && acc.username) inp.value = acc.username;
+        }).catch(() => {});
+
+        $('#ma-save').onclick = async () => {
+          const btn = $('#ma-save');
+          btn.disabled = true;
+          try {
+            const r = await api('credentials', {
+              username: $('#ma-user').value.trim(),
+              password: $('#ma-pass').value,
+            });
+            $('#ma-pass').value = '';
+            out('#ma-out', `Saved ✓ Master Admin username is now "${r.username}". Other active admin sessions were signed out.`);
+          } catch (e) {
+            out('#ma-out', e.message);
+          }
+          btn.disabled = false;
+        };
+
+        el.querySelectorAll('button[data-jump]').forEach(b => {
+          b.onclick = () => show(b.dataset.jump);
+        });
+      }
+
+      if (tab === 'merchants') {
+        const editing = DATA.merchants.find(m => m.id === EDIT_MERCHANT_ID);
+        const connecting = DATA.merchants.find(m => m.id === CONNECT_MERCHANT_ID);
+        const connDevice = connecting ? DATA.devices.find(d => d.merchant_id === connecting.id && !d.revoked_at) : null;
+        const apiExample = connecting ? `// 1. Fetch Telebirr name & phone or verify connection
+const me = await fetch('${origin}/api/merchant', {
+  headers: { 'Authorization': 'Bearer ${connecting.api_key}' }
+}).then(r => r.json());
+
+// 2. Create a payment & get checkout_url + payment_accounts
+const payment = await fetch('${origin}/api/payments', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer ${connecting.api_key}',
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    amount: 100,
+    reference: 'order-1042',
+    provider: 'telebirr',
+    return_url: 'https://yourwebsite.com/thank-you'
+  })
+}).then(r => r.json());` : '';
+
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Merchants &amp; Website Connection</h1>
+              <p class="page-sub">Configure Telebirr account details, API keys, and webhooks for your website or app.</p>
+            </div>
+          </div>
+          <div class="card">
+            <h2>New merchant</h2>
+            <div class="row">
+              <div><label for="mn">Business / Shop Name</label><input id="mn" placeholder="Selam Coffee"></div>
+              <div><label for="mw">Webhook URL (optional)</label><input id="mw" placeholder="https://yoursite.com/api/payverify-webhook"></div>
+            </div>
+            <div class="row">
+              <div><label for="mu">Login Username (optional — for merchant portal)</label><input id="mu" autocomplete="off" placeholder="e.g. selamcoffee"></div>
+              <div><label for="mp">Login Password (min 6 chars)</label><input id="mp" type="password" autocomplete="new-password" placeholder="Create password for this user"></div>
+            </div>
+            <div class="row">
+              <div><label for="mtn">Telebirr User Name</label><input id="mtn" placeholder="Full name shown on Telebirr"></div>
+              <div><label for="mtp">Telebirr Phone Number</label><input id="mtp" placeholder="0911223344"></div>
+            </div>
+            <div class="row">
+              <div><label for="mcn">CBE Account Name (optional)</label><input id="mcn" placeholder="Account holder name"></div>
+              <div><label for="mca">CBE Account Number (optional)</label><input id="mca" placeholder="1000123456789"></div>
+            </div>
+            <label for="mi">Extra payment instructions (optional — auto-filled from Telebirr/CBE if left empty)</label>
+            <textarea id="mi" rows="2" placeholder="Send to Telebirr 09XXXXXXXX and enter your 10-digit transaction number below"></textarea>
+            <button class="p" id="mc" type="button">Create merchant</button>
+            <div class="out" id="mo"></div>
+          </div>
+
+          <div class="card">
+            <h2>Registered merchants</h2>
+
+            ${editing ? `
+              <div class="panel-box">
+                <h3 style="margin-top:0">Edit ${esc(editing.name)}</h3>
+                <div class="row">
+                  <div><label for="em-name">Business Name</label><input id="em-name" value="${esc(editing.name)}"></div>
+                  <div><label for="em-hook">Webhook URL</label><input id="em-hook" value="${esc(editing.webhook_url || '')}" placeholder="https://yoursite.com/webhook"></div>
+                </div>
+                <div class="row">
+                  <div><label for="em-user">Login Username</label><input id="em-user" value="${esc(editing.username || '')}" autocomplete="off" placeholder="e.g. selamcoffee"></div>
+                  <div><label for="em-pass">New Password (leave blank to keep)</label><input id="em-pass" type="password" autocomplete="new-password" placeholder="Min 6 chars to reset password"></div>
+                </div>
+                <div class="row">
+                  <div><label for="em-tname">Telebirr User Name</label><input id="em-tname" value="${esc(editing.telebirr_name || '')}" placeholder="Full name on Telebirr"></div>
+                  <div><label for="em-tphone">Telebirr Phone Number</label><input id="em-tphone" value="${esc(editing.telebirr_phone || '')}" placeholder="0911223344"></div>
+                </div>
+                <div class="row">
+                  <div><label for="em-cname">CBE Account Name</label><input id="em-cname" value="${esc(editing.cbe_name || '')}"></div>
+                  <div><label for="em-cacc">CBE Account Number</label><input id="em-cacc" value="${esc(editing.cbe_account || '')}"></div>
+                </div>
+                <label for="em-inst">Extra payment instructions</label>
+                <textarea id="em-inst" rows="2">${esc(editing.pay_instructions || '')}</textarea>
+                <div class="panel-actions">
+                  <button class="p" id="em-save" type="button">Save changes</button>
+                  <button class="btn btn-ghost" id="em-cancel" type="button">Cancel</button>
+                </div>
+                <div class="out" id="emo"></div>
+              </div>
+            ` : ''}
+
+            ${connecting ? `
+              <div class="panel-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                  <h3 style="margin:0">Connect Website or App · ${esc(connecting.name)}</h3>
+                  <button class="btn btn-ghost" id="conn-close" type="button">Close</button>
+                </div>
+                <p class="muted" style="margin-top:6px">Use these credentials in your website backend or mobile app.</p>
+                <div class="row" style="margin-top:8px">
+                  <div>
+                    <label>Server URL</label>
+                    <div class="key-cell"><code>${esc(origin)}</code>${copyBtn(origin, 'Server URL')}</div>
+                  </div>
+                  <div>
+                    <label>Merchant Sign-In</label>
+                    <div class="key-cell">
+                      ${connecting.username
+                        ? `<code>${esc(connecting.username)}</code>${copyBtn(connecting.username, 'username')} · <a class="nav-link" style="padding:2px 6px" href="${esc(origin)}" target="_blank" rel="noopener">Open sign-in ↗</a>`
+                        : '<span class="muted">No login set yet (click Edit)</span>'}
+                    </div>
+                  </div>
+                </div>
+                <div class="row" style="margin-top:8px">
+                  <div>
+                    <label>Telebirr Receiver</label>
+                    <div>${connecting.telebirr_name || connecting.telebirr_phone ? `${esc(connecting.telebirr_name || '—')} · <code>${esc(connecting.telebirr_phone || '—')}</code>` : '<span class="muted">Not set yet (click Edit)</span>'}</div>
+                  </div>
+                </div>
+                <div class="row" style="margin-top:8px">
+                  <div>
+                    <label>Merchant API Key (Bearer)</label>
+                    <div class="key-cell"><code>${esc(connecting.api_key)}</code>${copyBtn(connecting.api_key, 'API key')}</div>
+                  </div>
+                  <div>
+                    <label>Webhook Signing Secret (X-Signature)</label>
+                    <div class="key-cell"><code>${esc(connecting.webhook_secret)}</code>${copyBtn(connecting.webhook_secret, 'webhook secret')}</div>
+                  </div>
+                </div>
+                ${connDevice ? `
+                  <div style="margin-top:8px">
+                    <label>Android Forwarder Key (x-device-key · ${esc(connDevice.name)})</label>
+                    <div class="key-cell"><code>${esc(connDevice.device_key)}</code>${copyBtn(connDevice.device_key, 'device key')}</div>
+                  </div>
+                ` : '<p class="muted" style="margin-top:10px">No active phone key yet — add one in the Phones tab for the Android SMS app.</p>'}
+                <div style="margin-top:10px">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <label style="margin:0">Website / App Integration Snippet (JavaScript)</label>
+                    ${copyBtn(apiExample, 'API snippet')}
+                  </div>
+                  <pre class="snippet"><code>${esc(apiExample)}</code></pre>
+                </div>
+                <div class="panel-actions">
+                  <button type="button" class="btn btn-dark" id="conn-test-wh">Send Test Webhook</button>
+                  <button type="button" class="btn btn-ghost" id="conn-rot-key">Rotate API Key</button>
+                  <button type="button" class="btn btn-ghost" id="conn-rot-sec">Rotate Webhook Secret</button>
+                </div>
+                <div class="out" id="conn-out"></div>
+              </div>
+            ` : ''}
+
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Merchant</th><th>Telebirr Account</th><th>API key</th><th>Webhook URL</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${DATA.merchants.map(m => `
+                    <tr>
+                      <td>
+                        <strong>${esc(m.name)}</strong><br>
+                        <span class="muted mono" style="font-size:11.5px">${m.username ? '@' + esc(m.username) : 'No login'} · ${esc(m.id)}</span>
+                      </td>
+                      <td>
+                        ${m.telebirr_name || m.telebirr_phone
+                          ? `<strong>${esc(m.telebirr_name || '—')}</strong><br><span class="mono">${esc(m.telebirr_phone || '—')}</span>`
+                          : '<span class="muted">Not set</span>'}
+                        ${m.cbe_account ? `<br><span class="muted" style="font-size:11.5px">CBE: ${esc(m.cbe_account)}</span>` : ''}
+                      </td>
+                      <td><div class="key-cell"><code>${esc(m.api_key)}</code>${copyBtn(m.api_key, 'API key')}</div></td>
+                      <td>${esc(m.webhook_url || '—')}</td>
+                      <td>
+                        <div class="actions-col">
+                          <button type="button" class="btn btn-dark" data-conn-m="${esc(m.id)}">Connect</button>
+                          <button type="button" class="btn btn-ghost" data-edit-m="${esc(m.id)}">Edit</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+
+        $('#mc').onclick = async () => {
+          const btn = $('#mc');
+          btn.disabled = true;
+          try {
+            const created = await api('merchants', {
+              name: $('#mn').value,
+              username: $('#mu').value || undefined,
+              password: $('#mp').value || undefined,
+              webhook_url: $('#mw').value || undefined,
+              telebirr_name: $('#mtn').value || undefined,
+              telebirr_phone: $('#mtp').value || undefined,
+              cbe_name: $('#mcn').value || undefined,
+              cbe_account: $('#mca').value || undefined,
+              pay_instructions: $('#mi').value || undefined,
+            });
+            CONNECT_MERCHANT_ID = created.id;
+            render('merchants');
+          } catch (e) {
+            out('#mo', e.message);
+            btn.disabled = false;
+          }
+        };
+
+        el.querySelectorAll('button[data-edit-m]').forEach(btn => {
+          btn.onclick = () => {
+            EDIT_MERCHANT_ID = btn.dataset.editM;
+            render('merchants');
+          };
+        });
+
+        el.querySelectorAll('button[data-conn-m]').forEach(btn => {
+          btn.onclick = () => {
+            CONNECT_MERCHANT_ID = btn.dataset.connM;
+            render('merchants');
+          };
+        });
+
+        if (editing) {
+          $('#em-cancel').onclick = () => { EDIT_MERCHANT_ID = null; render('merchants'); };
+          $('#em-save').onclick = async () => {
+            const btn = $('#em-save');
+            btn.disabled = true;
+            try {
+              const patchBody = {
+                name: $('#em-name').value,
+                username: $('#em-user').value,
+                webhook_url: $('#em-hook').value,
+                telebirr_name: $('#em-tname').value,
+                telebirr_phone: $('#em-tphone').value,
+                cbe_name: $('#em-cname').value,
+                cbe_account: $('#em-cacc').value,
+                pay_instructions: $('#em-inst').value,
+              };
+              const newPw = $('#em-pass').value;
+              if (newPw) patchBody.password = newPw;
+              await api('merchants/' + encodeURIComponent(editing.id), patchBody, 'PATCH');
+              EDIT_MERCHANT_ID = null;
+              render('merchants');
+            } catch (e) {
+              out('#emo', e.message);
+              btn.disabled = false;
+            }
+          };
+        }
+
+        if (connecting) {
+          $('#conn-close').onclick = () => { CONNECT_MERCHANT_ID = null; render('merchants'); };
+          $('#conn-test-wh').onclick = async () => {
+            const btn = $('#conn-test-wh');
+            btn.disabled = true;
+            try {
+              const r = await api(`merchants/${encodeURIComponent(connecting.id)}/test-webhook`, {});
+              out('#conn-out', r.ok
+                ? `Webhook delivered ✓ (HTTP ${r.status}) to ${r.webhook_url}`
+                : `Webhook failed ✗ (${r.error || 'unknown error'})`);
+            } catch (e) {
+              out('#conn-out', e.message);
+            }
+            btn.disabled = false;
+          };
+          $('#conn-rot-key').onclick = async () => {
+            await api(`merchants/${encodeURIComponent(connecting.id)}/rotate-keys`, { target: 'api_key' });
+            render('merchants');
+          };
+          $('#conn-rot-sec').onclick = async () => {
+            await api(`merchants/${encodeURIComponent(connecting.id)}/rotate-keys`, { target: 'webhook_secret' });
+            render('merchants');
+          };
+        }
+      }
+
+      if (tab === 'devices') {
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Phones &amp; Devices</h1>
+              <p class="page-sub">Issue or revoke device keys for Android SMS forwarding phones.</p>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Add a phone</h2>
+            <div class="row">
+              <div><label for="dm">Merchant</label><select id="dm">${optM()}</select></div>
+              <div><label for="dn">Phone name</label><input id="dn" value="Shop phone"></div>
+            </div>
+            <button class="p" id="dc" type="button">Create device key</button>
+            <div class="out" id="do"></div>
+          </div>
+          <div class="card">
+            <h2>Registered phones</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>Merchant</th><th>Device key (Android app)</th><th>Last seen</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${DATA.devices.map(d => `
+                    <tr>
+                      <td><strong>${esc(d.name)}</strong><br><span class="muted mono" style="font-size:11.5px">${esc(d.id)}</span></td>
+                      <td>${esc(d.merchant_name)}</td>
+                      <td><div class="key-cell"><code>${esc(d.device_key)}</code>${copyBtn(d.device_key, 'device key')}</div></td>
+                      <td class="tabular">${fmt(d.last_seen_at)}</td>
+                      <td>${d.revoked_at ? '<span class="status-txt expired">Revoked</span>' : '<span class="status-txt confirmed">Active</span>'}</td>
+                      <td>${d.revoked_at ? '—' : `<button type="button" class="btn btn-ghost" data-revoke-d="${esc(d.id)}">Revoke</button>`}</td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="6" class="muted">None yet</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+
+        $('#dc').onclick = async () => {
+          const btn = $('#dc');
+          btn.disabled = true;
+          try {
+            await api('devices', { merchant_id: $('#dm').value, name: $('#dn').value });
+            render('devices');
+          } catch (e) {
+            out('#do', e.message);
+            btn.disabled = false;
+          }
+        };
+
+        el.querySelectorAll('button[data-revoke-d]').forEach(btn => {
+          btn.onclick = async () => {
+            btn.disabled = true;
+            await api(`devices/${encodeURIComponent(btn.dataset.revokeD)}/revoke`, {});
+            render('devices');
+          };
+        });
+      }
+
+      if (tab === 'payments') {
+        PAY_ROWS = await api('payments');
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Payments</h1>
+              <p class="page-sub tabular">Showing latest ${PAY_ROWS.length} payment requests</p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-ghost" id="pay-refresh">Refresh</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="toolbar">
+              <div class="filter-group" role="group" aria-label="Filter payment status">
+                ${['all', 'pending', 'confirmed', 'expired'].map(f => `
+                  <button type="button" class="btn btn-ghost ${PAY_FILTER === f ? 'active' : ''}" data-pf="${f}">${f[0].toUpperCase() + f.slice(1)}</button>
+                `).join('')}
+              </div>
+              <input id="pay-q" class="search-input" type="search" value="${esc(PAY_SEARCH)}" placeholder="Search merchant, ref, txn ID…">
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Created</th><th>Merchant</th><th>Ref</th><th>Amount</th><th>Status</th><th>Txn no.</th><th>Attempts</th><th>Link</th></tr></thead>
+                <tbody id="pay-tbody"></tbody>
+              </table>
+            </div>
+          </div>`;
+        renderPaymentsTable();
+        $('#pay-refresh').onclick = () => render('payments');
+        $('#pay-q').oninput = e => { PAY_SEARCH = e.target.value; renderPaymentsTable(); };
+        el.querySelectorAll('button[data-pf]').forEach(b => {
+          b.onclick = () => {
+            PAY_FILTER = b.dataset.pf;
+            el.querySelectorAll('button[data-pf]').forEach(x => x.classList.toggle('active', x.dataset.pf === PAY_FILTER));
+            renderPaymentsTable();
+          };
+        });
+      }
+
+      if (tab === 'sms') {
+        SMS_ROWS = await api('sms');
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">SMS Log</h1>
+              <p class="page-sub">Incoming messages forwarded from merchant devices.</p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-ghost" id="sms-refresh">Refresh</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="toolbar">
+              <div class="filter-group" role="group" aria-label="Filter SMS">
+                ${[
+                  { id: 'all', label: 'All' },
+                  { id: 'parsed', label: 'Parsed' },
+                  { id: 'unparsed', label: 'Not understood' },
+                  { id: 'used', label: 'Used' },
+                ].map(f => `
+                  <button type="button" class="btn btn-ghost ${SMS_FILTER === f.id ? 'active' : ''}" data-sf="${f.id}">${f.label}</button>
+                `).join('')}
+              </div>
+              <input id="sms-q" class="search-input" type="search" value="${esc(SMS_SEARCH)}" placeholder="Search sender, txn ID, message…">
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Received</th><th>Phone</th><th>Sender</th><th>Parsed</th><th>Message</th></tr></thead>
+                <tbody id="sms-tbody"></tbody>
+              </table>
+            </div>
+          </div>`;
+        renderSmsTable();
+        $('#sms-refresh').onclick = () => render('sms');
+        $('#sms-q').oninput = e => { SMS_SEARCH = e.target.value; renderSmsTable(); };
+        el.querySelectorAll('button[data-sf]').forEach(b => {
+          b.onclick = () => {
+            SMS_FILTER = b.dataset.sf;
+            el.querySelectorAll('button[data-sf]').forEach(x => x.classList.toggle('active', x.dataset.sf === SMS_FILTER));
+            renderSmsTable();
+          };
+        });
+      }
+
+      if (tab === 'test') {
+        const sample = 'Dear Abebe You have received ETB 100.00 from Kebede(2519****12) on 01/01/2026 10:00:00. Your transaction number is CAB1C2D3E4. Thank you.';
+        el.innerHTML = `
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">End-to-End Test Tool</h1>
+              <p class="page-sub">Simulate checkout requests and incoming Telebirr/CBE SMS arrivals.</p>
+            </div>
+          </div>
+          <div class="card">
+            <h2>1. Create a test payment</h2>
+            <div class="row">
+              <div><label for="tm">Merchant</label><select id="tm">${optM()}</select></div>
+              <div><label for="ta">Amount (ETB)</label><input id="ta" type="number" value="100"></div>
+            </div>
+            <button class="p" id="tp" type="button">Create payment</button>
+            <div class="out" id="tpo"></div>
+          </div>
+          <div class="card">
+            <h2>2. Pretend a phone received an SMS</h2>
+            <p class="muted">Paste any real SMS here to test how the parser handles it.</p>
+            <div class="row">
+              <div><label for="sd">Phone</label><select id="sd">${optD()}</select></div>
+              <div><label for="ss">Sender ID</label><input id="ss" value="127"></div>
+            </div>
+            <label for="sb">SMS text</label>
+            <textarea id="sb" rows="4">${esc(sample)}</textarea>
+            <button class="p" id="sp" type="button">Send SMS</button>
+            <div class="out" id="spo"></div>
+          </div>
+          <div class="card">
+            <p class="muted" style="margin:0">3. Open the checkout link from step 1 and enter the transaction number from the SMS (<code>CAB1C2D3E4</code> for the sample).</p>
+          </div>`;
+
+        $('#tp').onclick = async () => {
+          const btn = $('#tp');
+          btn.disabled = true;
+          try {
+            const r = await api('payments', { merchant_id: $('#tm').value, amount: +$('#ta').value, reference: 'admin-test' });
+            out('#tpo', 'Checkout link:\n' + r.checkout_url, r.checkout_url);
+          } catch (e) {
+            out('#tpo', e.message);
+          }
+          btn.disabled = false;
+        };
+
+        $('#sp').onclick = async () => {
+          const btn = $('#sp');
+          btn.disabled = true;
+          try {
+            const r = await api('simulate-sms', { device_id: $('#sd').value, sender: $('#ss').value, body: $('#sb').value });
+            out('#spo', r.duplicate
+              ? 'Already received (duplicate transaction number).'
+              : r.parsed
+                ? `Understood ✓\nProvider: ${r.provider}\nAmount: ${r.amount}\nTransaction number: ${r.txn_id}`
+                : 'Stored but NOT understood by the parser ✗');
+          } catch (e) {
+            out('#spo', e.message);
+          }
+          btn.disabled = false;
+        };
+      }
+    }
+
+    function out(sel, text, link) {
+      const o = $(sel);
+      o.style.display = 'block';
+      o.textContent = text;
+      if (link) {
+        const a = document.createElement('a');
+        a.href = link;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.style.marginLeft = '8px';
+        a.textContent = 'Open checkout ↗';
+        o.appendChild(a);
+      }
+    }
+  </script>
+</body>
+</html>

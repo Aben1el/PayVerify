@@ -1,0 +1,6 @@
+{
+  "name": "PayVerify SMS",
+  "description": "SMS-based payment confirmation system for Telebirr and CBE with merchant APIs, signed webhooks, admin dashboard, and Android SMS forwarder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
