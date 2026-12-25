@@ -282,12 +282,21 @@
 
     async function load() {
       clearCountdown();
-      const r = await fetch('/api/public/payments/' + encodeURIComponent(id));
-      if (!r.ok) {
-        c.innerHTML = '<h1>Payment not found</h1><p class="muted" style="margin-top:6px">Check that your payment link is complete or ask the merchant for a new link.</p>';
-        return;
+      try {
+        const r = await fetch('/api/public/payments/' + encodeURIComponent(id));
+        if (r.status === 404) {
+          c.innerHTML = '<h1>Payment not found</h1><p class="muted" style="margin-top:6px">Check that your payment link is complete or ask the merchant for a new link.</p>';
+          return;
+        }
+        if (!r.ok) {
+          throw new Error('HTTP ' + r.status);
+        }
+        render(await r.json());
+      } catch (e) {
+        c.innerHTML = '<h1>Could not load payment</h1><p class="muted" style="margin-top:6px">Please check your internet connection and try again.</p><button class="primary" id="retry-btn" type="button">Try again</button>';
+        const retryBtn = document.getElementById('retry-btn');
+        if (retryBtn) retryBtn.onclick = load;
       }
-      render(await r.json());
     }
 
     function renderAccountsBox(p) {

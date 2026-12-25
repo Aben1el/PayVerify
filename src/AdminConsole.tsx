@@ -182,6 +182,7 @@ export default function AdminConsole({
   const [emInst, setEmInst] = useState('');
   const [emMsg, setEmMsg] = useState('');
   const [connMsg, setConnMsg] = useState('');
+  const [confirmRotateId, setConfirmRotateId] = useState<string | null>(null);
 
   // Add phone
   const [dm, setDm] = useState('');
@@ -814,9 +815,44 @@ export default function AdminConsole({
                     <div className="md:col-span-2"><div className="text-slate-500 font-semibold mb-1">Webhook Secret</div><div className="flex items-center justify-between gap-2"><code className="font-mono break-all">{connecting.webhook_secret}</code><CopyBtn value={connecting.webhook_secret} label="webhook secret" /></div></div>
                     {connDevice && <div className="md:col-span-2"><div className="text-slate-500 font-semibold mb-1">Phone Key ({connDevice.name})</div><div className="flex items-center justify-between gap-2"><code className="font-mono break-all">{connDevice.device_key}</code><CopyBtn value={connDevice.device_key} label="device key" /></div></div>}
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 items-center">
                     <button type="button" onClick={async () => { try { const r = await admApi(`merchants/${connecting.id}/test-webhook`, {}); setConnMsg(r.ok ? `Webhook delivered (HTTP ${r.status})` : `Failed: ${r.error}`); } catch (e) { setConnMsg((e as Error).message); } }} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[12px] font-semibold cursor-pointer">Test Webhook</button>
-                    <button type="button" onClick={async () => { await admApi(`merchants/${connecting.id}/rotate-keys`, { target: 'api_key' }); await loadAll(); }} className="glass-btn px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer">Rotate API Key</button>
+                    {confirmRotateId === connecting.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await admApi(`merchants/${connecting.id}/rotate-keys`, { target: 'api_key' });
+                              setConfirmRotateId(null);
+                              setConnMsg('API key rotated. Update any connected apps with the new key.');
+                              await loadAll();
+                            } catch (e) {
+                              setConfirmRotateId(null);
+                              setConnMsg((e as Error).message);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[12px] font-semibold cursor-pointer"
+                        >
+                          Confirm Rotate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRotateId(null)}
+                          className="glass-btn px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRotateId(connecting.id)}
+                        className="glass-btn px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer"
+                      >
+                        Rotate API Key
+                      </button>
+                    )}
                   </div>
                   {connMsg && <div className="text-[12.5px] font-medium text-slate-700">{connMsg}</div>}
                 </div>

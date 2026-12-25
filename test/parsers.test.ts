@@ -35,3 +35,16 @@ test('CBE credited SMS parses with comma-separated amount', () => {
     payer: 'Dawit',
   });
 });
+
+test('telebirr receiver SMS parses 1.00 ETB suffix format without matching txn ID or balance', () => {
+  const body =
+    'Dear Abenezer You have received 1.00 ETB from Selam (2519****1111) on 25/12/2026 15:00:00. Your transaction number is ONE1ETB234. Your current E-Money Account balance is ETB 99.00. Thank you for using telebirr';
+  const parsed = parseSms('127', body);
+  assert.deepEqual(parsed, {
+    provider: 'telebirr',
+    txnId: 'ONE1ETB234',
+    amount: 1,
+    payer: 'Selam',
+  });
+});
+

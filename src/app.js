@@ -314,6 +314,9 @@ app.use((req, _res, next) => {
   if (req.url === '/api/v1' || req.url.startsWith('/api/v1/') || req.url.startsWith('/api/v1?')) {
     req.url = req.url.replace(/^\/api\/v1(?=\/|\?|$)/, '/api');
   }
+  if (req.url.startsWith('/api//')) {
+    req.url = req.url.replace(/^\/api\/{2,}/, '/api/');
+  }
   next();
 });
 
@@ -1047,7 +1050,8 @@ function formatCreatedPayment(p, src, base, project = null, extra = {}) {
 
 async function createPayment(merchant, { amount, reference, provider, return_url, metadata, currency }, base, project = null, idempotencyKey = null) {
   const src = effectiveAccountSource(merchant, project);
-  const cleanIdem = cleanOptText(idempotencyKey, 120);
+  const rawIdem = cleanOptText(idempotencyKey, 120);
+  const cleanIdem = rawIdem ? (project ? `${project.id}:${rawIdem}` : rawIdem) : null;
   if (cleanIdem) {
     const existing = await db.get(
       'SELECT * FROM payments WHERE merchant_id = ? AND idempotency_key = ?',
@@ -2251,7 +2255,10 @@ async function runVerify(paymentId, txn, merchant, project = null) {
   if (r.code === 'confirmed' && before && before.status !== 'confirmed') {
     const proj = project || (before.project_id ? await db.get('SELECT * FROM projects WHERE id = ?', [before.project_id]) : null);
     const src = effectiveAccountSource(merchant, proj);
-    sendWebhook(src, 'payment.confirmed', publicPayment(r.payment, src)); // async, not awaited
+    sendWebhook(src, 'payment.confirmed', {
+      ...publicPayment(r.payment, src),
+      txn_id: r.payment.txn_id || null,
+    }); // async, not awaited
   }
   return {
     ok: r.ok,

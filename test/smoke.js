@@ -507,6 +507,7 @@ const { sign } = await import('../src/webhook.js');
   const hookPayload = JSON.parse(hook.body);
   assert.equal(hookPayload.data.project_id, proj.id);
   assert.equal(hookPayload.data.environment, 'live');
+  assert.equal(hookPayload.data.txn_id, 'PROJ123456');
 
   // Rotate project secret key -> old key rejected (401), new key works (200)
   const rotProj = await J(`/admin/projects/${proj.id}/rotate-keys`, { target: 'secret_key' }, A);
@@ -678,8 +679,27 @@ const { sign } = await import('../src/webhook.js');
   const crossVerify = await J(`/api/v1/public/payments/${payB2.id}/verify`, { transaction_id: 'ISO9998887' });
   assert.equal(crossVerify.code, 'not_found');
 
+  // Idempotency-Key scoped per project (same key on Store A and Store B must NOT collide)
+  const idemA = await J('/api/v1/payments', { amount: 50, reference: 'shared-order-1' }, { Authorization: `Bearer ${pA2.secret_key}`, 'Idempotency-Key': 'shared-order-1' });
+  const idemB = await J('/api/v1/payments', { amount: 60, reference: 'shared-order-1' }, { Authorization: `Bearer ${pB2.secret_key}`, 'Idempotency-Key': 'shared-order-1' });
+  assert(idemA.id !== idemB.id && idemA.project_id === pA2.project.id && idemB.project_id === pB2.project.id);
+
+  // External website 1.00 ETB flow (matches trailing-slash PAYVERIFY_API_BASE + Android forwarder + server-side verify)
+  const oneBirrPay = await J('/api/v1//payments', { amount: 1.00, provider: 'telebirr', reference: 'verify-1etb' }, { Authorization: `Bearer ${pA2.secret_key}` });
+  assert.equal(oneBirrPay.amount, 1);
+  const oneBirrSms = await J('/api/v1/device/sms', {
+    sender: '127',
+    body: 'Dear Abenezer You have received 1.00 ETB from Test Payer (2519****22) on 25/12/2026 15:10:00. Your transaction number is ONE1ETB234. Thank you.',
+  }, { 'x-device-key': pairA2.device_key });
+  assert.equal(oneBirrSms.parsed, true);
+  assert.equal(oneBirrSms.amount, 1);
+  const oneBirrVerify = await J(`/api/v1/payments/${oneBirrPay.id}/verify`, { transaction_id: 'ONE1ETB234' }, { Authorization: `Bearer ${pA2.secret_key}` });
+  assert.equal(oneBirrVerify.ok, true);
+  assert.equal(oneBirrVerify.code, 'confirmed');
+  assert.equal(oneBirrVerify.status, 'confirmed');
+
   rx2.close();
-  console.log('✓ /api/v1 alias, X-API-Key, public config, ping, OpenAPI, idempotency, sandbox simulate, webhook resend & project SMS isolation work');
+  console.log('✓ /api/v1 alias, X-API-Key, public config, ping, OpenAPI, idempotency, sandbox simulate, webhook resend, 1.00 ETB flow & project SMS isolation work');
 
   console.log('\nALL TESTS PASSED');
   srv.close();

@@ -2,9 +2,20 @@
 // IMPORTANT: bank SMS formats change. Always test against REAL messages from your phone
 // and adjust the regexes below.
 
-const AMOUNT = /(?:ETB|Birr|BIRR)\s*([\d,]+(?:\.\d{1,2})?)/i;
+const AMOUNT_PREFIX = /\b(?:ETB|Birr)\s*([\d,]+(?:\.\d{1,2})?)\b/i;
+const AMOUNT_SUFFIX = /\b([\d,]+(?:\.\d{1,2})?)\s*(?:ETB|Birr)\b/i;
 const CREDIT_WORDS = /\b(received|credited|deposited)\b/i;
 const DEBIT_WORDS = /\b(transferred|debited|withdrawn|sent\s+to|paid\s+to)\b/i;
+
+function extractAmount(body) {
+  const pre = body.match(AMOUNT_PREFIX);
+  const suf = body.match(AMOUNT_SUFFIX);
+  if (pre && suf) {
+    return toNum(pre.index <= suf.index ? pre[1] : suf[1]);
+  }
+  const m = pre || suf;
+  return m ? toNum(m[1]) : null;
+}
 
 export const providers = [
   {
@@ -12,11 +23,11 @@ export const providers = [
     senders: [/^127$/, /telebirr/i],
     parse(body) {
       if (DEBIT_WORDS.test(body) || !CREDIT_WORDS.test(body)) return null;
-      const amount = body.match(AMOUNT);
+      const amount = extractAmount(body);
       const txn = body.match(/transaction\s*(?:number|no\.?|id)\s*(?:is|:)?\s*([A-Z0-9]{8,})/i);
       const payer = body.match(/from\s+(.+?)\s*(?:\(|on\s|\.)/i);
-      if (!amount || !txn) return null;
-      return { txnId: txn[1], amount: toNum(amount[1]), payer: payer && payer[1].trim() };
+      if (amount === null || !txn) return null;
+      return { txnId: txn[1], amount, payer: payer && payer[1].trim() };
     },
   },
   {
@@ -24,11 +35,11 @@ export const providers = [
     senders: [/^CBE/i, /commercial\s*bank/i],
     parse(body) {
       if (DEBIT_WORDS.test(body) || !CREDIT_WORDS.test(body)) return null;
-      const amount = body.match(AMOUNT);
+      const amount = extractAmount(body);
       const txn = body.match(/ref(?:erence)?\s*(?:no\.?|number|id)?\s*[:\-]?\s*(FT[A-Z0-9]{8,}|[A-Z0-9]{9,})/i);
       const payer = body.match(/from\s+(.+?)\s*(?:,|on\s|\.)/i);
-      if (!amount || !txn) return null;
-      return { txnId: txn[1], amount: toNum(amount[1]), payer: payer && payer[1].trim() };
+      if (amount === null || !txn) return null;
+      return { txnId: txn[1], amount, payer: payer && payer[1].trim() };
     },
   },
   {
@@ -37,10 +48,10 @@ export const providers = [
     senders: [],
     parse(body) {
       if (DEBIT_WORDS.test(body) || !CREDIT_WORDS.test(body)) return null;
-      const amount = body.match(AMOUNT);
+      const amount = extractAmount(body);
       const txn = body.match(/(?:transaction|txn|ref(?:erence)?|receipt)\s*(?:number|no\.?|id)?\s*(?:is|:|-)?\s*([A-Z0-9]{8,})/i);
-      if (!amount || !txn) return null;
-      return { txnId: txn[1], amount: toNum(amount[1]), payer: null };
+      if (amount === null || !txn) return null;
+      return { txnId: txn[1], amount, payer: null };
     },
   },
 ];

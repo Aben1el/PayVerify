@@ -11,7 +11,11 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val settings = SettingsStore(context)
         if (settings.serviceEnabled && settings.isConfigured()) {
-            ForwarderService.start(context)
+            try {
+                ForwarderService.start(context)
+            } catch (_: Exception) {
+                // Android 15+ may restrict starting dataSync FGS from BOOT_COMPLETED
+            }
             SmsUploadWorker.enqueue(context)
         }
     }

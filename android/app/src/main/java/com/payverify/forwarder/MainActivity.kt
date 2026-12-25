@@ -26,11 +26,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +65,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.payverify.forwarder.data.AppDatabase
 import com.payverify.forwarder.data.SettingsStore
@@ -71,15 +79,29 @@ import com.payverify.forwarder.worker.SmsUploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+
+private fun parseApiError(errorBody: String?, fallback: String): String {
+    if (errorBody.isNullOrBlank()) return fallback
+    return try {
+        JSONObject(errorBody).optString("error").takeIf { it.isNotBlank() } ?: fallback
+    } catch (_: Exception) {
+        fallback
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
         if (settings.serviceEnabled && settings.isConfigured()) {
-            ForwarderService.start(this)
+            try {
+                ForwarderService.start(this)
+            } catch (_: Exception) {
+                // Keep app open even if OS defers foreground service launch
+            }
         }
         setContent {
             MaterialTheme {
@@ -141,13 +163,13 @@ fun PayVerifyForwarderApp() {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = {},
+                    icon = { Icon(Icons.Filled.Sms, contentDescription = "Status & SMS") },
                     label = { Text("Status & SMS") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = {},
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = "Setup") },
                     label = { Text("Setup") }
                 )
             }
@@ -192,8 +214,18 @@ fun DashboardScreen(
     var txnResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     val pm = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
-    val ignoringBattery = remember {
-        pm.isIgnoringBatteryOptimizations(context.packageName)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var ignoringBattery by remember {
+        mutableStateOf(pm.isIgnoringBatteryOptimizations(context.packageName))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ignoringBattery = pm.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LazyColumn(
@@ -547,12 +579,18 @@ fun SetupScreen(
                                     settings.lastStatus = "Connected"
                                     deviceKey = body.device_key
                                     if (settings.serviceEnabled) {
-                                        ForwarderService.start(context)
+                                        try {
+                                            ForwarderService.start(context)
+                                        } catch (_: Exception) {}
                                         SmsUploadWorker.enqueue(context)
                                     }
                                     "Paired to ${settings.projectName.ifBlank { "PayVerify" }}!"
                                 } else {
-                                    "Pairing failed: HTTP ${res.code()} (${body?.error ?: "check pairing code, approval status, or Device ID allowlist"})"
+                                    val msg = parseApiError(
+                                        res.errorBody()?.string(),
+                                        "check pairing code, approval status, or Device ID allowlist"
+                                    )
+                                    "Pairing failed: HTTP ${res.code()} ($msg)"
                                 }
                             } catch (e: Exception) {
                                 "Pairing error: ${e.message}"
@@ -614,7 +652,11 @@ fun SetupScreen(
                                 if (label.isNotBlank()) settings.receiverLabel = label
                                 "Connected! Server heartbeat succeeded."
                             } else {
-                                "Failed: HTTP ${res.code()} (check Device Key or Device ID allowlist)"
+                                val msg = parseApiError(
+                                    res.errorBody()?.string(),
+                                    "check Device Key or Device ID allowlist"
+                                )
+                                "Failed: HTTP ${res.code()} ($msg)"
                             }
                         } catch (e: Exception) {
                             "Connection error: ${e.message}"

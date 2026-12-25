@@ -11,8 +11,9 @@ interface LandingPageProps {
   isSignedIn?: boolean;
 }
 
-const SNIPPET = `POST /api/payments
+const SNIPPET = `POST /api/v1/payments
 Authorization: Bearer PV-SECK_LIVE-...
+Idempotency-Key: order-1042
 Content-Type: application/json
 
 {

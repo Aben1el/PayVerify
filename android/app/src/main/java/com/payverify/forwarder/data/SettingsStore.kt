@@ -67,11 +67,17 @@ class SettingsStore(context: Context) {
 
     companion object {
         fun normalizeUrl(raw: String): String {
-            val trimmed = raw.trim()
+            var trimmed = raw.trim()
                 .trimEnd('/')
                 .replace(Regex("/api(/v1)?$", RegexOption.IGNORE_CASE), "")
                 .trimEnd('/')
-            return if (trimmed.isEmpty()) "" else "$trimmed/"
+            if (trimmed.isEmpty()) return ""
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                trimmed = "https://$trimmed"
+            }
+            return "$trimmed/"
         }
 
         fun dedupeHash(sender: String, timestamp: Long, body: String): String {
